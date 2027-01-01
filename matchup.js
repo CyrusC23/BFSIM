@@ -2,7 +2,7 @@
 'use strict';
 const index=new Map(data.rows.map(([a,b,pa,pb,l])=>[a+'|'+b,[pa,pb,l/1000]]));
 const codes=new Set(data.codes), clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-function normalize(x){const s=String(x||'').trim().toUpperCase();return ['HKG','MAC','HK','MO'].includes(s)?'CHN':data.aliases[s]||s;}
+function normalize(x){const s=String(x||'').trim().toUpperCase();return ['XKK','KOS'].includes(s)?'XKX':['HKG','MAC','HK','MO'].includes(s)?'CHN':data.aliases[s]||s;}
 function pair(a,b){a=normalize(a);b=normalize(b);if(a===b||!codes.has(a)||!codes.has(b))return null;const flip=a>b,x=index.get(flip?b+'|'+a:a+'|'+b);if(!x)return null;return {redScore:x[flip?1:0],blueScore:x[flip?0:1],lossRatio:flip?1/x[2]:x[2]};}
 // Game-only coalition accounting. Single-country matchups retain the original table.
 function membersOf(value){return [...new Set(String(value||'').split(',').map(normalize).filter(Boolean))];}

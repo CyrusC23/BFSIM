@@ -12,7 +12,7 @@ function plan({cells,neighbors,coast,mainland,distance,red,blue,preferred,hasCon
  for(const side of sides){if(autoPaused?.[side])continue;const own=side==='red'?red:blue,foe=other(side);
   if(!(own.activeTroops>0)||!Object.values(cells).some(c=>c.owner===foe))continue;
   const sources=[],targets=[];
-  for(const id of coast){const c=cells[id];if(c?.owner===side&&(!local214||local214.live(side,id)))sources.push(id);else if(c?.owner===foe)targets.push(id);}
+  for(const id of coast){const c=cells[id];if(c?.owner===side&&c.supplyConnected!==false&&c.supplyMode!=='pocket'&&c.supplyMode!=='landing'&&(!local214||local214.live(side,id)))sources.push(id);else if(c?.owner===foe)targets.push(id);}
   if(!sources.length||!targets.length)continue;
   const occupied=sources.filter(id=>origin(cells[id])===foe),main=mainland(foe),front=hasContact?targets.filter(id=>neighbors(id).some(n=>cells[n]?.owner===side)):[];
   const sampled=ids=>{const step=Math.max(1,Math.ceil(ids.length/120));return ids.filter((_,i)=>i%step===0);};
@@ -74,55 +74,103 @@ function manualEntries(args){
  }
  return out;
 }
+// Independent islands are not an automatic invitation to open a new front.
+// Require either a world without any active contact, or a sustained advantage
+// alongside an existing mainland push. Manual orders always go first.
 function planBatch(args){
- const {cells,neighbors,preferred,hasContact,disabled,random,autoPaused}=args;if(disabled)return [];
+ const {cells,neighbors,preferred,hasContact,disabled,autoPaused,phase,turn=0}=args;
+ if(disabled)return [];
  const manual=manualEntries(args);if(manual.length||args.allowAutomatic===false)return manual;
- // A land frontier on one island must not suppress other untouched map components.
- const turn=args.turn||0,scheduled=turn%4===0,roll=hasContact?random():0;
- if(hasContact&&!scheduled&&roll>=.08)return [];
- const sides=[preferred,other(preferred)],footholds={red:[],blue:[]};
- for(const id of args.coast){const k=cells[id]?.owner;if(footholds[k])footholds[k].push(id)}
- if(!footholds.red.length||!footholds.blue.length)return [];
- const regions=boardRegions(cells,neighbors);
- const selected=[],used=new Set();
- for(const side of sides){
-  const team=args[side],enemy=other(side);
-  if(!(team?.activeTroops>0)||autoPaused?.[side])continue;
-  const since=turn+1-(team.lastLanding212??-100);
-  if(hasContact&&since<5)continue;
-  const free=Math.min(limits.activePerSide-activeGroups(cells,neighbors,side),limits.newPerTurn);
-  if(free<=0)continue;
-  const options={...args,preferred:side,skipGate:true,autoPaused:{...autoPaused,[enemy]:true}};
-  const target=id=>{
-   const r=regions.get(id);
-   return r&&r.side===enemy&&!r.contacted&&r.remaining>0&&!used.has(r.key);
-  };
-  // Disconnected components do not depend on a visual unit slot or a chance roll.
-  if(!hasContact||scheduled){
-   const big=Math.max(4,Math.min(30,Math.ceil((args[enemy].controlledCells||1)*.01)));
-   const sizes=[big,2,1];
-   for(const size of sizes){
-    if(hasContact&&size===1&&turn<8)continue;
-    const eligible=id=>target(id)&&regions.get(id).remaining>=size;
-    if(!footholds[enemy].some(eligible))continue;
-    const p=plan({...options,detached214:true,eligible});
-    if(!p)continue;
-    p.detached214=true;used.add(regions.get(p.id).key);selected.push(p);break;
-   }
-  }
-  if(!selected.length&&!hasContact){
-   const p=plan(options);if(p)selected.push(p);
-  }
-  // Ordinary supporting attempts keep the original terrain and distance tests.
-  if(!selected.length&&hasContact&&(side===preferred||args.balanced)&&
-     (roll<.08||scheduled&&turn>=8&&since>=12)){
-   const p=plan({...options,eligible:id=>!args.protectedLanding190?.(id),
-    allowRegion:id=>{const r=regions.get(id);return r?.side===enemy&&!r.hasEntry&&r.remaining>=40&&r.size>=80}});
-   if(p)selected.push(p);
-  }
-  if(selected.length)break;
+ const team=args[preferred],enemy=other(preferred);
+ if(!(team?.activeTroops>0)||autoPaused?.[preferred])return [];
+ const since=turn+1-(team.lastLanding212??-1000);
+ if(hasContact){
+  if(turn<8||turn%4||since<16||args.balanced||phase?.opening||phase?.balanced||
+    (phase?.leader216||phase?.side||preferred)!==preferred||!(args.ratio>=1.55))return [];
+ }else if(since<4)return [];
+ if(activeGroups(cells,neighbors,preferred))return [];
+ const options={...args,skipGate:true,autoPaused:{...autoPaused,[enemy]:true}};
+ const viable=id=>cells[id]?.owner===enemy&&origin(cells[id])===enemy;
+ const recent=id=>team.lastBeach219&&since<24&&args.distance(id,team.lastBeach219)<80;
+ if(!hasContact){
+  // Prefer a substantial component when the map contains tiny detached pixels.
+  const regions=boardRegions(cells,neighbors);
+  let largest=0;
+  for(const id of args.coast)if(viable(id))largest=Math.max(largest,regions.get(id)?.remaining||0);
+  const goal=id=>viable(id)&&(regions.get(id)?.remaining||0)>=Math.min(12,largest);
+  let p=plan({...options,eligible:id=>goal(id)&&!recent(id)});
+  if(!p&&since>=8)p=plan({...options,eligible:goal});
+  if(!p&&since>=8)p=plan(options);
+  return p?[p]:[];
  }
- return selected;
+ const main=args.mainland(enemy),contact=[];
+ let lost=0,gains=0;
+ for(const id in cells){
+  const c=cells[id];
+  if(origin(c)===preferred&&c.owner===enemy)lost++;
+  if(c.owner===preferred&&main.has(id)&&c.supplyConnected!==false&&c.supplyMode!=='landing'){
+   gains++;
+   if(args.coast.has(id))contact.push(id);
+  }
+ }
+ if(!contact.length||gains<Math.max(5,lost*2))return [];
+ // A secondary landing may not start from a beachhead or occupy a
+ // disconnected island while the mainland battle is still in progress.
+ const eligible=id=>main.has(id)&&viable(id)&&!recent(id)&&!args.protectedLanding190?.(id)&&
+   contact.some(n=>args.distance(id,n)<=155);
+ const p=plan({...options,eligible});
+ return p&&p.score<=190?[p]:[];
+}
+// Give small, still connected beachheads a share of the turn. A group is
+// released to ordinary front selection once it links up or has enough area.
+function continueGroups(args){
+ const {cells,neighbors,tick,captured,preferred,ratio,budget,local214,autoPaused,orders,phase}=args;
+ const guards=new Set(),gains={red:0,blue:0},out={guards,gains};
+ if(args.disabled||![args.red,args.blue].some(t=>t.lastLanding212!=null))return out;
+ const grid=window.__GRID178__.scan(cells,neighbors);
+ for(const part of grid.parts){
+  if(!part.boundary||part.counts.size)continue;
+  const side=part.side,foe=other(side),team=args[side];
+  const anchor=part.ids.find(id=>cells[id].isLandingCell&&cells[id].landingOwner===side);
+  if(!anchor)continue;
+  const c=cells[anchor],age=tick-c._landingTick;
+  if(!age||!(team.activeTroops>0))continue;
+  const link=cells[c.launch214];
+  if(c.launch214&&(!link||link.owner!==side||link.supplyConnected===false||
+    link.supplyMode==='pocket'||local214&&!local214.live(side,c.launch214))){
+   const launch=c.launch214;
+   for(const id of part.ids)if(cells[id].launch214===launch&&cells[id].landingOwner===side)clear(cells[id]={...cells[id]});
+   window.__GRID178__.release();
+   continue;
+  }
+  if(part.ids.length>36||!c.supplyConnected||c.supplyMode==='pocket'||autoPaused?.[side]||
+    phase?.leader216&&phase.leader216!==side||phase?.manualMode&&phase.side!==side)continue;
+  const strength=side===preferred?ratio:1/Math.max(1,ratio);
+  if(age<=2&&strength>=.9)guards.add(anchor);
+  if(strength<.9||strength<1.25&&age%2===0||part.ids.length>20&&age%3||
+     window.__FRONTLINE_ORDERS__.activeAll(orders,side,cells).length)continue;
+  const limit=Math.min(strength>=1.85?2:1,limits.cellsPerTurn-captured.size,2-gains[side]);
+  const area=new Set(part.ids);
+  for(let step=0;step<limit;step++){
+   let best=null,weight=-Infinity;
+   for(const from of area)for(const id of neighbors(from)){
+    const v=cells[id];
+    if(!v||v.owner!==foe||v.isCapital||v.isImportantCity||v.isLandingCell||captured.has(id)||
+       !budget.allows(side,id,cells,'ordinary')||local214&&(!local214.available(side,id,cells,from)||local214.rel(side,id,cells,from)<.84))continue;
+    const adj=neighbors(id),support=adj.filter(n=>area.has(n)).length;
+    const score=support*3+adj.filter(n=>cells[n]).length*.35-(v.terrainModifier||1);
+    if(score>weight){weight=score;best={id,from}}
+   }
+   if(!best)break;
+   const {id,from}=best,v=cells[id]={...cells[id]};
+   clear(v);local214?.claim(side,id,cells,from);v.owner=side;
+   v.daysDisconnected=0;v.supplyConnected=true;
+   area.add(id);captured.add(id);budget.claim(side);gains[side]++;
+   team.controlledCells++;args[foe].controlledCells--;
+  }
+ }
+ if(gains.red||gains.blue)window.__GRID178__.release();
+ return out;
 }
 // First move is a bounded connected game-board region, not a lone tile.
 // The actual coast tile is the resource anchor; inland members are not ports.
@@ -138,7 +186,7 @@ function capture(cells,p,side,enemy,captured,tick,neighbors,coast,protect190){if
   if(p.from214)c.launch214=p.from214;
   cells[id]=c;side.controlledCells++;enemy.controlledCells--;captured.add(id);
  }
- side.lastLanding212=tick;
+ side.lastLanding212=tick;side.lastBeach219=p.id;
  window.__GRID178__.release();
  return true;
 }
@@ -147,5 +195,5 @@ function clear(c){for(const key of ['launch214','isLandingCell','landingOwner','
 // If every current contact belongs to a sea-supplied component, the live
 // power ratio governs the ordinary board move instead of the static score.
 function onlyLandingFront(cells,neighbors){let found=false;for(const id of window.__GRID178__.scan(cells,neighbors).front.red){const c=cells[id],s=c.owner;if(s!=='red'&&s!=='blue')continue;for(const n of neighbors(id)){const d=cells[n];if(d?.owner!==other(s))continue;found=true;if(!(c.supplyMode==='landing'&&c.supplyConnected!==false)&&!(d.supplyMode==='landing'&&d.supplyConnected!==false))return false;}}return found;}
-return Object.freeze({contact,plan,planBatch,manualEntries,activeGroups,boardRegions,limits,capture,fresh,clear,onlyLandingFront});
+return Object.freeze({contact,plan,planBatch,continueGroups,manualEntries,activeGroups,boardRegions,limits,capture,fresh,clear,onlyLandingFront});
 });

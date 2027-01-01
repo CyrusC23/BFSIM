@@ -83,8 +83,33 @@ function base(offline,countries){
   land,{id:'sat-photo',type:'raster',source:'sat-photo',paint:{...raster}},
   coast];
  if(s.sources['tno-countries'])s.layers.push({id:'sat-borders',type:'line',source:'tno-countries',
-   paint:{'line-color':'#e7c89b','line-opacity':.22,'line-width':.75}});
+   paint:{'line-color':'#ffffff','line-opacity':.52,'line-width':.58}});
  return s;
+}
+const key219='bfsim-satellite-trail',pulses=new WeakMap();
+let enabled=true;
+try{enabled=w.localStorage.getItem(key219)!=='off'}catch{}
+function toggle(on){
+ enabled=!!on;
+ try{w.localStorage.setItem(key219,on?'on':'off')}catch{}
+ document.querySelectorAll('[data-sat219]').forEach(x=>x.checked=enabled);
+ const s=w.__SIM_STORE__?.getState(),m=s?.mapInstance;
+ if(s?.mapStyle==='satellite'&&m?.getLayer('newly-captured-fill')){
+  m.setLayoutProperty('newly-captured-fill','visibility',enabled?'visible':'none');
+  pulse(m);
+ }
+}
+function pulse(map){
+ const id='newly-captured-fill';
+ clearTimeout(pulses.get(map));
+ if(!map.getLayer('sat-borders')||!map.getLayer(id)||w.__VIDEO_VERSION__?.isBusy())return;
+ map.setPaintProperty(id,'fill-opacity-transition',{duration:0,delay:0});
+ map.setPaintProperty(id,'fill-opacity',enabled?.44:0);
+ if(enabled)pulses.set(map,setTimeout(()=>{
+  if(!map.getLayer('sat-borders')||!map.getLayer(id)||w.__VIDEO_VERSION__?.isBusy())return;
+  map.setPaintProperty(id,'fill-opacity-transition',{duration:135,delay:0});
+  map.setPaintProperty(id,'fill-opacity',0);
+ },115));
 }
 function apply(map,p){
  const set=(id,props)=>{if(map.getLayer(id))for(const [k,v] of Object.entries(props))map.setPaintProperty(id,k,v);};
@@ -94,7 +119,12 @@ function apply(map,p){
   set(k+'-captured-fill',{'fill-opacity':captureAlpha,'fill-antialias':true});
   for(const suffix of ['-line','-captured-line'])set(k+suffix,{'line-opacity':.42,'line-blur':0,'line-width':.65});
  }
- for(const id of ['newly-captured-fill','newly-captured-outline','frontline-glow','units-layer']){
+ if(map.getLayer('newly-captured-fill')){
+  map.setLayoutProperty('newly-captured-fill','visibility',enabled?'visible':'none');
+  set('newly-captured-fill',{'fill-color':'#ffffff','fill-antialias':true});
+ }
+ if(map.getLayer('sat-borders'))map.moveLayer('sat-borders',map.getLayer('newly-captured-fill')?'newly-captured-fill':undefined);
+ for(const id of ['newly-captured-outline','frontline-glow','units-layer']){
   if(map.getLayer(id))map.setLayoutProperty(id,'visibility','none');
  }
  set('frontline-core',{'line-opacity':.52,'line-width':.72,'line-blur':.15});
@@ -186,5 +216,5 @@ function mount(canvas){
  w.addEventListener('bfsim-flag-ready',refresh);draw();
  return ()=>{watch.disconnect();a();b();cancelAnimationFrame(handle);w.removeEventListener('bfsim-flag-ready',refresh);};
 }
-w.__SAT216__={register,raster,homes,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
+w.__SAT216__={trail:()=>enabled,toggle,pulse,register,raster,homes,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
 })(window);

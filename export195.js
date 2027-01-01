@@ -318,7 +318,8 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
  }
  // Use the original map palette. Keep reveal time independent of trail
  // intensity so the front moves continuously under a solid white highlight.
- const baseTint=style==='tno'?.64:style==='tfr'?.72:.94;
+ const short=style==='satellite',lit=!short||w.__SAT216__.trail();
+ const baseTint=short?.44:style==='tno'?.64:style==='tfr'?.72:.94;
  const dark208=style==='tno'||style==='tfr';
  let full208=75;
  if(dark208){
@@ -330,8 +331,8 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
   }
  }
  const tint208=contrast=>smooth(clamp((contrast-5)/(full208-5)));
- const hold=Math.max(1,Math.round(fps*V.TRAIL_SECONDS));
- const release=Math.max(2,fps*.115);
+ const hold=Math.max(1,Math.round(fps*(short?.145:V.TRAIL_SECONDS)));
+ const release=Math.max(2,fps*(short?.09:.115));
  const smooth=t=>t*t*(3-2*t);
  const clamp=x=>x<=0?0:x>=1?1:x;
  function update(input,output,ids,previous,after,now,end,frame){
@@ -379,7 +380,7 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
     sample.push(u,z,time);
     if(time<0)early++;else if(time>0)late++;
    }
-   const item={x,y,r2:extent*extent,sample,d2,red:team==="red",glow:style!=='satellite'&&moved?(phase?.40:baseTint):0,
+   const item={x,y,r2:extent*extent,sample,d2,red:team==="red",glow:lit&&moved?(phase?(short?.24:.40):baseTint):0,
     seed:moved&&!early&&late===sample.length/3-1};
    const x0=Math.max(0,Math.floor((x-extent)/size)),x1=Math.min(cols-1,Math.floor((x+extent)/size));
    const y0=Math.max(0,Math.floor((y-extent)/size)),y1=Math.min(Math.ceil(H/size)-1,Math.floor((y+extent)/size));
@@ -707,7 +708,6 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
  }
  function drawBoard(ctx){
   const g=geometry();
-  if(sat)w.__NUM217__.film(map,g,shape);
   if(w.__EDGE191__.stats.error)throw Error('战线边界绘制失败');
   ctx.save();
   ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;
@@ -750,7 +750,7 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
   if(last.settlementSweep)stats.settlement=(stats.settlement||0)+1;
  }
  const resume=V.batch(map);
- return {apply,paint,close(){if(sat)w.__NUM217__.film(map,null);resume();flow?.clear();if(overlay208)overlay208.canvas.width=0;front.canvas.width=spare.canvas.width=bg.width=fg.width=0;}};
+ return {apply,paint,close(){resume();flow?.clear();if(overlay208)overlay208.canvas.width=0;front.canvas.width=spare.canvas.width=bg.width=fg.width=0;}};
 }
 // Small, bounded monitor of completed output frames. This clock never
 // advances the simulation or participates in output timestamps.
