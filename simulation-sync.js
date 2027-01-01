@@ -61,5 +61,5 @@ function rendered(map){if(root.__VIDEO_VERSION__?.isBusy?.()){uncover(map);retur
  return true;}
 function canAdvance(map,state){return !!map&&!pending.has(map)&&same(acked.get(map),state);}
 function request(map,now){if(!map)return;if(now-(lastRequest.get(map)??-Infinity)<100)return;lastRequest.set(map,now);map.triggerRepaint?.();}
-return Object.freeze({begin,submit,rendered,canAdvance,invalidate,request,sourcesReady,subscribeDate,shownDate,shownTeam,settled194});
+return Object.freeze({begin,submit,rendered,canAdvance,invalidate,request,sourcesReady,subscribeDate,shownDate,shownTeam,shownFrame:m=>acked.get(m),settled194});
 });

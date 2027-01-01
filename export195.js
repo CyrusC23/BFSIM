@@ -86,6 +86,66 @@ async function amap(map,W,H,base,abort){
   throw Error('高德瓦片未完整加载，已停止导出。请检查网络或选用本地地图。');
  }catch(e){restore();throw e;}
 }
+// Keep an entire export on one complete tile level. The display protocol
+// tolerates missing tiles. The movie protocol must report them as errors.
+async function satellite(map,W,H,abort,progress){
+ const name='sat-photo',base=map.getLayer(name);
+ if(!base)throw Error('卫星底图尚未就绪');
+ const visible=map.getLayoutProperty(name,'visibility')??'visible';
+ const v=view(map,W,H),z=map.getZoom();
+ // Keep the higher-frequency image through the WebGL snapshot, even on
+ // low-DPI devices. Bound the extra buffer for tall or wide crops.
+ const c=map.getCanvas(),priorDpr=map.getPixelRatio?.()||1;
+ const filmDpr=Math.min(Math.max(v.sx,v.sy),3,4096/Math.max(c.clientWidth,c.clientHeight),
+  Math.sqrt(4800000/(c.clientWidth*c.clientHeight)));
+ const scaleUp=filmDpr>priorDpr+.01&&typeof map.setPixelRatio==='function';
+ const native=Math.round(z+1);
+ const target=Math.min(19,Math.max(native+1,Math.ceil(z+1+Math.log2(Math.max(v.sx,v.sy)))));
+ let extra=Math.max(0,Math.min(3,target-native));
+ // Avoid an oversized surface on wide desktops and opposite-aspect crops.
+ while(extra>1&&map.getCanvas().clientWidth*map.getCanvas().clientHeight*4**extra>12500000)extra--;
+ let layer,source,failed,loaded,closed=false;
+ const off=()=>{map.off('error',error);map.off('sourcedata',tile);};
+ function error(e){if(e.sourceId===source||e.error?.sourceId===source)failed=true;}
+ function tile(e){
+  if(e.sourceId!==source||!e.tile)return;
+  if(e.tile.state==='errored')failed=true;
+  if(e.tile.state==='loaded')loaded.add(e.tile.tileID?.key??e.tile);
+ }
+ function remove(){
+  off();
+  if(layer&&map.getLayer(layer))map.removeLayer(layer);
+  if(source&&map.getSource(source))map.removeSource(source);
+ }
+ function restore(){
+  if(closed)return;
+  closed=true;remove();
+  if(map.getLayer(name))map.setLayoutProperty(name,'visibility',visible);
+  if(scaleUp&&map.getPixelRatio()!==priorDpr)map.setPixelRatio(priorDpr);
+ }
+ try{
+  if(w.navigator.onLine===false)throw Error('卫星导出需要联网，请联网后重试或选择本地地图。');
+  if(scaleUp)map.setPixelRatio(filmDpr);
+  map.setLayoutProperty(name,'visibility','none');
+  for(let level=extra;level>=0;level--){
+   if(abort())throw Error('USER_ABORTED');
+   const zoom=Math.min(19,native+level);
+   progress?.((level===extra?'正在加载高清卫星影像':'正在重试完整卫星底图')+' · Z'+zoom);
+   source='sat-film-'+level;layer=source+'-raster';failed=false;loaded=new Set();
+   map.on('error',error);map.on('sourcedata',tile);
+   map.addSource(source,{type:'raster',tiles:['bfsim-film://{z}/{x}/{y}'],tileSize:256>>level,maxzoom:19});
+   map.addLayer({id:layer,type:'raster',source,paint:{...w.__SAT216__.raster}},name);
+   try{
+    await frame(map,()=>failed||map.isStyleLoaded()&&map.isSourceLoaded(source)&&map.areTilesLoaded(),abort,20000);
+    if(!failed&&loaded.size){
+     stats.satellite={zoom,level,tiles:loaded.size};off();return restore;
+    }
+   }catch(err){if(abort()||err.message==='USER_ABORTED')throw err;}
+   remove();
+  }
+  throw Error('卫星影像未加载完整，请检查网络后重试或选择本地地图。');
+ }catch(err){restore();throw err;}
+}
 function scaleAt(value,z,def){
  if(typeof value==='number')return value;
  if(value?.[0]!=='interpolate')return def;
@@ -647,6 +707,7 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
  }
  function drawBoard(ctx){
   const g=geometry();
+  if(sat)w.__NUM217__.film(map,g,shape);
   if(w.__EDGE191__.stats.error)throw Error('战线边界绘制失败');
   ctx.save();
   ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;
@@ -689,7 +750,7 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
   if(last.settlementSweep)stats.settlement=(stats.settlement||0)+1;
  }
  const resume=V.batch(map);
- return {apply,paint,close(){resume();flow?.clear();if(overlay208)overlay208.canvas.width=0;front.canvas.width=spare.canvas.width=bg.width=fg.width=0;}};
+ return {apply,paint,close(){if(sat)w.__NUM217__.film(map,null);resume();flow?.clear();if(overlay208)overlay208.canvas.width=0;front.canvas.width=spare.canvas.width=bg.width=fg.width=0;}};
 }
 // Small, bounded monitor of completed output frames. This clock never
 // advances the simulation or participates in output timestamps.
@@ -762,5 +823,5 @@ function fallback196(map,fps,end,frames,style,raw213=false){
   clear
  };
 }
-w.__EXPORT195__={stats,reset,end,amap,scene,monitor,pose,fallback196};
+w.__EXPORT195__={stats,reset,end,amap,satellite,scene,monitor,pose,fallback196};
 })(window);

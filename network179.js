@@ -192,7 +192,8 @@ function draw(map,state=current()){
  const flags=settings();
  const net=flags.enabled!==false&&flags.visible!==false&&state.status!=='setup'&&state.cells?ensure(state.cells):null;
  const source=map.getSource(sourceId),old=map.__rn178;
- const muted=['tno','tfr'].includes(state.mapStyle||map.__sharedMapStyle);
+ const style=state.mapStyle||map.__sharedMapStyle;
+ const muted=style==='satellite'?'satellite':['tno','tfr'].includes(style);
  if(old?.source===source&&old?.net===net&&old?.muted===muted&&(!source||layers.every(([name])=>map.getLayer(sourceId+'-'+name))))return;
  try{
   if(!net||!net.lines[1].length&&!net.lines[2].length){
@@ -207,7 +208,8 @@ function draw(map,state=current()){
     else map.addSource(sourceId,{type:'geojson',data,tolerance:.12,maxzoom:13,buffer:48});
    }
    const before=['tno-control-outer','newly-captured-fill','frontline-glow','frontline-core','cities-layer'].find(id=>map.getLayer(id));
-   for(const [name,g,color,lineWidth,opacity] of layers){
+   for(const [name,g,color,lineWidth,normalOpacity] of layers){
+    const opacity=muted==='satellite'?normalOpacity*.43:normalOpacity;
     const id=sourceId+'-'+name,ink=muted?(g===2?'#f2f4f6':'#d5dbe0'):color;
     if(!map.getLayer(id))map.addLayer({id,type:'line',source:sourceId,filter:['==',['get','g'],g],
      layout:{'line-cap':'round','line-join':'round',visibility:'visible'},

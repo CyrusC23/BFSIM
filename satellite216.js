@@ -1,13 +1,13 @@
 // BFSIM · satellite view. The basemap never becomes simulation input.
 (function(w){
 'use strict';
-const palette={red:'#c83629',blue:'#1c91bd',redCaptured:'#923548',blueCaptured:'#395c9d',frontline:'#ffe4bb'};
-const homeAlpha=.64, captureAlpha=.73, capitalZoom=6.25;
+const palette={red:'#af1e1d',blue:'#147ebe',redCaptured:'#a82424',blueCaptured:'#193f91',frontline:'#ffe4bb'};
+const homeAlpha=.61, captureAlpha=.60, capitalZoom=6.25;
 const transparent='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
 function register(lib){
  // Same XYZ scheme and max zoom as google-satellite in the supplied viewer.
- lib.addProtocol('bfsim-satellite',async(req,abort)=>{
-  const [,z,x,y]=/^bfsim-satellite:\/\/(\d+)\/(\d+)\/(\d+)$/.exec(req.url)||[];
+ const request=strict=>async(req,abort)=>{
+  const [,z,x,y]=/^bfsim-(?:satellite|film):\/\/(\d+)\/(\d+)\/(\d+)$/.exec(req.url)||[];
   if(!z)throw Error('Invalid satellite tile');
   const ctl=new AbortController(),cancel=()=>ctl.abort();
   abort?.signal.addEventListener('abort',cancel,{once:true});
@@ -28,11 +28,47 @@ function register(lib){
    }
    throw Error('Tile unavailable');
   }catch(err){
-   if(abort?.signal.aborted)throw err;
+   if(strict||abort?.signal.aborted)throw err;
    // Unavailable tiles reveal the bundled shaded land and sea underneath.
    return {data:Uint8Array.from(atob(transparent),v=>v.charCodeAt(0)).buffer,cacheControl:'max-age=30'};
   }finally{clearTimeout(timer);abort?.signal.removeEventListener('abort',cancel);}
- });
+ };
+ lib.addProtocol('bfsim-satellite',request(false));
+ lib.addProtocol('bfsim-film',request(true));
+}
+const raster={'raster-saturation':-.08,'raster-contrast':.03,'raster-opacity':.98,'raster-fade-duration':0,'raster-resampling':'linear'};
+// Compose the complete home mask only when the base geometry changes.
+// Remove both countries' simulated footprint from the external backdrop
+// before dissolving the artificial crop line into the home polygon.
+const memo217=new WeakMap();
+function homes(map,back,red,blue,difference,union){
+ if(!back?.red&&!back?.blue)return [red,blue];
+ const prev=memo217.get(map);
+ if(prev?.back===back&&prev.red===red&&prev.blue===blue)return prev.out;
+ const fc=features=>({type:'FeatureCollection',features});
+ const list=g=>g?.features||(!g?[]:g.type==='Feature'?[g]:[{type:'Feature',geometry:g,properties:{}}]);
+ const cover=[...list(red),...list(blue)];
+ function merge(side,home,other){
+  const base=list(back[side]);
+  if(!base.length)return home;
+  try{
+   const outer=base.length===1?base[0]:union(fc(base));
+   const rest=cover.length?difference(fc([outer,...cover])):outer;
+   if(!rest)return home;
+   const all=[rest,...list(home)];
+   const joined=all.length===1?rest:union(fc(all));
+   return joined?fc([joined]):home;
+  }catch(err){
+   // For malformed imported rings never apply the tint twice.
+   console.warn('卫星底色合并失败，使用原始轮廓',err);
+   try{
+    if(base.length===1&&list(other).length)return fc([difference(fc([...base,...list(other)]))].filter(Boolean));
+   }catch{}
+   return fc(base);
+  }
+ }
+ const out=[merge('red',red,blue),merge('blue',blue,red)];
+ memo217.set(map,{red,blue,back,out});return out;
 }
 function base(offline,countries){
  const s=w.__TNO_MAP__.tfrBase(offline,countries);
@@ -44,7 +80,7 @@ function base(offline,countries){
  s.sources['sat-photo']={type:'raster',tiles:['bfsim-satellite://{z}/{x}/{y}'],tileSize:256,maxzoom:19,attribution:'© Google World Imagery'};
  s.layers=[background,
   {id:'sat-shade',type:'raster',source:'sat-shade',paint:{'raster-opacity':.25,'raster-fade-duration':0}},
-  land,{id:'sat-photo',type:'raster',source:'sat-photo',paint:{'raster-saturation':-.08,'raster-contrast':.05,'raster-opacity':.97,'raster-fade-duration':0}},
+  land,{id:'sat-photo',type:'raster',source:'sat-photo',paint:{...raster}},
   coast];
  if(s.sources['tno-countries'])s.layers.push({id:'sat-borders',type:'line',source:'tno-countries',
    paint:{'line-color':'#e7c89b','line-opacity':.22,'line-width':.75}});
@@ -53,7 +89,8 @@ function base(offline,countries){
 function apply(map,p){
  const set=(id,props)=>{if(map.getLayer(id))for(const [k,v] of Object.entries(props))map.setPaintProperty(id,k,v);};
  for(const k of ['red','blue']){
-  for(const suffix of ['-country-base-fill','-fill'])set(k+suffix,{'fill-opacity':homeAlpha,'fill-antialias':true});
+  if(map.getLayer(k+'-country-base-fill'))map.setLayoutProperty(k+'-country-base-fill','visibility','none');
+  set(k+'-fill',{'fill-opacity':homeAlpha,'fill-antialias':true});
   set(k+'-captured-fill',{'fill-opacity':captureAlpha,'fill-antialias':true});
   for(const suffix of ['-line','-captured-line'])set(k+suffix,{'line-opacity':.42,'line-blur':0,'line-width':.65});
  }
@@ -90,7 +127,15 @@ function hud(ctx,W,H,opt){
  ctx.strokeText(stamp,pad,pad,W*.56);ctx.fillText(stamp,pad,pad,W*.56);
  ctx.shadowBlur=ctx.shadowOffsetX=ctx.shadowOffsetY=0;
  const scale=unit*(live ? .88 : 1),box=298*scale,bh=188*scale;
- const x=W-box-pad-(live?39:0),y=portrait?Math.min(H*.18,139*unit):Math.max(12*unit,live?72*unit:pad);
+ // Anchor the panel once by aspect ratio, away from the front.
+ const low=portrait&&H/W<=1.51;
+ const x=low?pad:W-box-pad-(live?39:0),y=low?H-bh-(live?88:23*unit):portrait?Math.min(H*.18,139*unit):Math.max(12*unit,live?72*unit:pad);
+ ctx.save();
+ const dateBox=[0,0,Math.min(W*.56,ctx.measureText(stamp).width)+pad*1.5,70*unit+pad];
+ const blocks=[dateBox,[x,y,box,bh],[0,H-(live?79:17*unit),W,live?79:17*unit]];
+ if(live)blocks.push([W-49,0,49,110]);
+ w.__NUM217__.draw(ctx,W,H,opt,blocks);
+ ctx.restore();
  ctx.fillStyle='rgba(6,14,35,.61)';ctx.fillRect(x,y,box,bh);
  ctx.strokeStyle='rgba(218,231,254,.42)';ctx.lineWidth=Math.max(.65,scale);ctx.strokeRect(x,y,box,bh);
  ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';
@@ -116,17 +161,21 @@ function loss(s){
 }
 function mount(canvas){
  const store=w.__SIM_STORE__,sync=w.__SIM_RENDER_SYNC__;
- let handle=0,key='';
+ let handle=0,key='',map=null;
  function draw(){
   handle=0;
   const state=store.getState(),red=sync.shownTeam(state,'red'),blue=sync.shownTeam(state,'blue');
+  if(state.mapInstance!==map){
+   map?.off('move',schedule);map=state.mapInstance;map?.on('move',schedule);
+  }
+  if(!map||state.isRecordingVideo)return;
   const opts={live:true,date:sync.shownDate(),redLoss:loss(red),blueLoss:loss(blue)};
   const W=canvas.clientWidth,H=canvas.parentElement.clientHeight,dpr=Math.min(2.5,w.devicePixelRatio||1);
   if(!W||!H)return;
-  const stamp=[W,H,dpr,opts.date,opts.redLoss,opts.blueLoss,red.iso3,blue.iso3].join('|');
+  const stamp=[W,H,dpr,w.__NUM217__.camera(map),sync.shownFrame(map)?.index192,red.activeTroops,blue.activeTroops,opts.date,opts.redLoss,opts.blueLoss,red.iso3,blue.iso3].join('|');
   if(key===stamp)return;
   key=stamp;
-  const h=Math.min(H,Math.ceil(Math.min(W/720,H/560,1.08)*340));
+  const h=H;
   if(canvas.width!==Math.round(W*dpr)||canvas.height!==Math.round(h*dpr)){
    canvas.style.height=h+'px';canvas.width=Math.round(W*dpr);canvas.height=Math.round(h*dpr);
   }
@@ -139,7 +188,7 @@ function mount(canvas){
  const watch=new ResizeObserver(refresh);watch.observe(canvas.parentElement);
  const a=store.subscribe(schedule),b=sync.subscribeDate(schedule);
  w.addEventListener('bfsim-flag-ready',refresh);draw();
- return ()=>{watch.disconnect();a();b();cancelAnimationFrame(handle);w.removeEventListener('bfsim-flag-ready',refresh);};
+ return ()=>{map?.off('move',schedule);watch.disconnect();a();b();cancelAnimationFrame(handle);w.removeEventListener('bfsim-flag-ready',refresh);};
 }
-w.__SAT216__={register,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
+w.__SAT216__={register,raster,homes,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
 })(window);
