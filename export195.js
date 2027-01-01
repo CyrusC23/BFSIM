@@ -144,8 +144,9 @@ function titles196(map,state,frames,style){
  }
  function restore(){for(const [key,f] of filters)if(map.getLayer(key))map.setFilter(key,f??null);}
  function paint(ctx,v,frame){
-  if(!entries.size)return;
+  if(!entries.size||style==='satellite'&&map.getZoom()<w.__SAT216__.capitalZoom)return;
   ctx.save();ctx.setTransform(v.sx,0,0,v.sy,v.x,v.y);
+  if(style==='satellite')ctx.globalAlpha=.58;
   ctx.textAlign='center';ctx.textBaseline='top';ctx.lineJoin='round';
   const current=new Set();
   for(const side of ['red','blue']){
@@ -318,7 +319,7 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
     sample.push(u,z,time);
     if(time<0)early++;else if(time>0)late++;
    }
-   const item={x,y,r2:extent*extent,sample,d2,red:team==="red",glow:moved?(phase?.40:baseTint):0,
+   const item={x,y,r2:extent*extent,sample,d2,red:team==="red",glow:style!=='satellite'&&moved?(phase?.40:baseTint):0,
     seed:moved&&!early&&late===sample.length/3-1};
    const x0=Math.max(0,Math.floor((x-extent)/size)),x1=Math.min(cols-1,Math.floor((x+extent)/size));
    const y0=Math.max(0,Math.floor((y-extent)/size)),y1=Math.min(Math.ceil(H/size)-1,Math.floor((y+extent)/size));
@@ -491,7 +492,7 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
  const shared=r==='tno'||r==='tfr';
  if(s.joins212?.some(j=>sequence.some(fr=>fr.tick<j.at)&&sequence.some(fr=>fr.tick>=j.at)))return null;
  if(shared&&!map.__tnoScene?.remainders)return null;
- if(!['offline','baidu','tno','tfr'].includes(r)||active||map.getPitch()!==0||map.getTerrain?.()||map.isMoving()||!w.Path2D)return null;
+ if(!['offline','baidu','tno','tfr','satellite'].includes(r)||active||map.getPitch()!==0||map.getTerrain?.()||map.isMoving()||!w.Path2D)return null;
  const titles=titles196(map,s,sequence,r);
  const {bg,fg,v}=await layers(map,W,H,r,abort,titles);
  if(pose(map)!==saved){bg.width=fg.width=0;throw Error('导出期间画面尺寸改变，请重新开始');}
@@ -518,6 +519,7 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
  const flow=motion196(map,W,H,v,fps,r,sequence,false,!animate);
  const surface=()=>canvas(W,H).getContext('2d',{alpha:false,willReadFrequently:true});
  let front=surface(),spare=surface();
+ const sat=r==='satellite'?w.__SAT216__:null;
  const lawColors=['red','blue'].map(k=>map.getPaintProperty(k+'-fill','fill-color'));
  function geometry(){
   const a=buckets.red.get(),b=buckets.blue.get();
@@ -651,10 +653,10 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
   ctx.drawImage(bg,0,0);
   ctx.setTransform(v.sx,0,0,v.sy,v.x,v.y);ctx.lineJoin='round';ctx.lineCap='round';
   if(!shared){
-   fill(ctx,g.redLawData,lawColors[0],.55);
-   fill(ctx,g.blueLawData,lawColors[1],.55);
-   fill(ctx,g.redCapturedData,ink[0].fill,ink[0].outline);
-   fill(ctx,g.blueCapturedData,ink[1].fill,ink[1].outline);
+   fill(ctx,g.redLawData,lawColors[0],.55,sat?.homeAlpha??1);
+   fill(ctx,g.blueLawData,lawColors[1],.55,sat?.homeAlpha??1);
+   fill(ctx,g.redCapturedData,ink[0].fill,ink[0].outline,sat?.captureAlpha??1,sat ? .42 : 1);
+   fill(ctx,g.blueCapturedData,ink[1].fill,ink[1].outline,sat?.captureAlpha??1,sat ? .42 : 1);
   }else{
    const a=g.tnoRedData,b=g.tnoBlueData;
    fill(ctx,a,baseInk[0].fill,0,baseInk[0].alpha);

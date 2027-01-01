@@ -561,6 +561,14 @@ function start(state,cells,phase,battle=contact189(state,cells)){
      bias+=pressing||exposed?Math.min(3.3,1.25+local):local>1.08?.24:-.72;
     }
    }
+   // Relax the structural veto only. The same budget, terrain, supply
+   // and local resistance tests still apply to a contested rail cell.
+   const worn=seam?.worn216&&local>=.78;
+   if(worn){
+    const chance=Math.min(.94,.23+.25*(local-.78)+.06*(seam.age-4)+.045*flanks);
+    blocked=battle.roll(id,21631+now*17)>=chance;
+    bias=blocked?-1:2+Math.min(3,local); retry199=false;
+   }
    const info={blocked,bias,retry199,tip:track&&!child,root:child,local,node};
    statuses.set(id,info);return info;
   }
@@ -628,13 +636,14 @@ function start(state,cells,phase,battle=contact189(state,cells)){
   function pass(id){
    if(state.local214&&!state.local214.available(side,id,cells))return false;
    const c=cells[id];
-   if(c?.owner!==enemy||reserved.has(id)||guard.has(id)||regroup192.has(id))return false;
+   if(c?.owner!==enemy||reserved.has(id)||regroup192.has(id))return false;
+   if(guard.has(id)&&!(peeling207&&seams207.get(id)?.worn216))return false;
    if(manual&&!directed190?.has(id)&&resist186(id))return false;
    const p=c._screen180;
    if(!manual){
     const seam=seams207.get(id);
     if(seam?.railBank&&!peeling207)return false;
-    if(p||c._pocketTimed||c.supplyMode==='pocket'||narrow186.has(id)&&!gates198.has(id)&&!(seam?.ground>=2&&seam.age>=2)||resist186(id))return false;
+    if(p||c._pocketTimed||c.supplyMode==='pocket'||narrow186.has(id)&&!seam?.worn216&&!gates198.has(id)&&!(seam?.ground>=2&&seam.age>=2)||resist186(id))return false;
     if(!wave210&&depth207&&depth207.depth[depth207.ptr.get(id)]>ground207&&!gates198.has(id)&&!line.home(id))return false;
     let ordinary=0,older=0,flank=0,rear=0;
     for(const n of nb(id)){
@@ -647,7 +656,7 @@ function start(state,cells,phase,battle=contact189(state,cells)){
      }
      if(m?.at!==now&&!(m?.type>0)&&!m?.inside){ordinary++;if(line.dist(n)<=1)rear++;}
     }
-    const pinch=seam?.railBank||peeling207&&seam?.section&&seam.age>=3||gates198.has(id)&&support(id).own>=2&&nb(id).some(x=>{
+    const pinch=seam?.worn216||seam?.railBank||peeling207&&seam?.section&&seam.age>=3||gates198.has(id)&&support(id).own>=2&&nb(id).some(x=>{
      const v=cells[x];return v?.owner===side&&!v._screen180&&v.supplyMode!=='pocket'&&world.level(v)>=.12&&
       (!(v._move180?.type>0)||now-v._move180.at>=2&&line.dist(x)<line.depthMax);
     });
@@ -657,8 +666,8 @@ function start(state,cells,phase,battle=contact189(state,cells)){
     // Ordinary sectors can fill the shoulders, but the next attack cannot
     // jump off the side of a transport prong, even after it ages.
     if(!ordinary&&!pinch&&!backed&&!line.home(id)&&!nb(id).some(x=>cells[x]?.owner===side&&cells[x]._move180?.at===now&&cells[x]._move180?.type===0))return false;
-    if(!rear&&!line.home(id)&&ordinary===1&&line.single&&support(id).own<2)return false;
-    if(!ordinary&&!backed&&c.isImportantCity&&mode!=='off'&&!assessment(id)?.tip)return false;
+    if(!rear&&!seam?.worn216&&!line.home(id)&&ordinary===1&&line.single&&support(id).own<2)return false;
+    if(!ordinary&&!backed&&!seam?.worn216&&c.isImportantCity&&mode!=='off'&&!assessment(id)?.tip)return false;
    }
    if(p&&(p.since>=now||(pressure.get(p.key)||0)>=Math.max(1,p.goal-p.inside)))return false;
    const {own,supply}=support(id);
@@ -729,8 +738,8 @@ function start(state,cells,phase,battle=contact189(state,cells)){
   let depth207=null,lead207=0,ground207=Infinity,peeling207=false;
   function peel207(limit,allowed,take){
    if(!seams207.size||limit<1||manual||defensive||rest||phase.manualMode==='stalemate')return 0;
-   const best=[...seams207].filter(([id,q])=>q.age>=(quiet?5:3)&&(!cells[id].isImportantCity||q.shore&&q.age>=5)&&
-    (q.friends<=2||q.section)&&(!quiet||q.ground>=2&&balance>1.12));
+   const best=[...seams207].filter(([id,q])=>q.age>=(quiet?5:3)&&(!cells[id].isImportantCity||q.worn216||q.shore&&q.age>=5)&&
+    (q.friends<=2||q.section)&&(!quiet||q.worn216||q.ground>=2&&balance>1.12));
    if(!best.length)return 0;
    const urgency=x=>x.weight+(x.friends<=2?Math.min(18,2*x.age+1):0);
    best.sort((a,b)=>urgency(b[1])-urgency(a[1])||a[0].localeCompare(b[0]));
@@ -744,7 +753,7 @@ function start(state,cells,phase,battle=contact189(state,cells)){
    try{
     for(const [id,q] of best){
      if(used>=cap||groups>=jobs)break;
-     if(wave210&&!q.shore&&((q.friends>2||q.width>1)&&q.age<7||q.age<4&&q.friends>1))continue;
+     if(wave210&&!q.worn216&&!q.shore&&((q.friends>2||q.width>1)&&q.age<7||q.age<4&&q.friends>1))continue;
      if(!allowed(id)||!pass(id))continue;
      groups++;
      // Use the same terrain / combat checks as the main front. Move only
@@ -786,7 +795,23 @@ function start(state,cells,phase,battle=contact189(state,cells)){
     }
     if(!banks.length||friends>5)continue;
     const shore=wave210&&changed&&ground&&balance>1.10&&friends<=5&&world.shore211(id,cells,nb,enemy,valid);
-    const cross=world.cross209(id,cells,nb,enemy,bank,valid,3);
+    // Only probe farther on an actual rail. Duration is reconstructed
+    // from committed owners so no stale timer survives a relief or recapture.
+    const tr216=net?.transport184, ix216=tr216?.idx.get(id);
+    const rail216=!!(tr216?.rail?.[ix216]||tr216?.trunk190?.[ix216]||tr216?.spine188?.[ix216]&10);
+    let opposite216=bank;
+    if(rail216&&friends>2){
+     // A curved path that doubles back to the same bank is not a neck.
+     // Bound this walk to the four-cell probe and to rail candidates.
+     const same=new Set(banks),q=banks.slice();
+     for(let depth=0,i=0;depth<4&&i<q.length;depth++){
+      for(let end=q.length;i<end;i++)for(const k of nb(q[i])){
+       if(!same.has(k)&&bank(k)){same.add(k);q.push(k);}
+      }
+     }
+     opposite216=k=>bank(k)&&(!same.has(k)||banks.includes(k));
+    }
+    const cross=world.cross209(id,cells,nb,enemy,opposite216,valid,rail216?4:3);
     if(!shore&&!cross&&(friends>2||banks.length<2))continue;
     const width=cross?.path.length||1;
     const supportIds=banks.slice();
@@ -796,10 +821,26 @@ function start(state,cells,phase,battle=contact189(state,cells)){
     for(let j=history.length-1;j>=0&&age<16;j--){
      const o=history[j]?.cellOwners;
      if(o?.[id]!==enemy||supportIds.reduce((v,n)=>v+(o[n]===side),0)<Math.min(2,supportIds.length)||
-         cross&&!cross.wall&&o[cross.last]!==side)break;
+         cross&&!cross.wall&&(o[cross.last]!==side||rail216&&o[cross.first]!==side))break;
      age++;
     }
-    if(!changed&&(age<4||balance<1.12))continue;
+    // A long, stationary strip loses its extra rail protection under
+    // sustained pressure from *both* banks. No passive ownership changes.
+    let worn216=false;
+    if(rail216&&age>=4&&ground&&supply>=.18&&(cross&&!cross.wall||friends<=2&&banks.length>=3)){
+     const link=Number.isFinite(tr216?.dist?.[ix216])&&world.level(cells[id])>.35;
+     const core=!!(tr216?.trunk190?.[ix216]||tr216?.spine188?.[ix216]&10);
+     const tip=friends<=2||banks.length>=3;
+     const need=(link?7:4)+(core?2:0)+(tip?0:2)+(cells[id].isImportantCity?2:0);
+     const power=state.local214?Math.sqrt(state.local214.rel(side,id,cells)):balance;
+     const active=k=>[k,...nb(k)].some(j=>{
+      const m=cells[j]?._move180;
+      return m?.by===enemy&&m.type>0&&now-m.at<=4&&cells[j].owner===enemy;
+     });
+     const threshold=link?Math.max(.97,1.08-.025*Math.max(0,age-need)):.93;
+     worn216=age>=need&&power>=threshold&&!(cross?.path||[id]).some(active);
+    }
+    if(!changed&&!worn216&&(age<4||balance<1.12))continue;
     const pressed=shore&&age>=(empty211?1:3)&&supply>=.045;
     const backing=supply+Math.min(.17,(feed-supply)*.45);
     if(!pressed&&supply<.07&&(age<6||balance<1.35||banks.length<2))continue;
@@ -809,7 +850,8 @@ function start(state,cells,phase,battle=contact189(state,cells)){
     const continuing=previous.some(k=>nb(id).includes(k));
     const weight=(friends<=1?6:friends===2?4:1)+(cross?4-width:0)+.83*age+1.2*Math.max(0,age-7)+Math.min(2,trail)+
      (continuing?4:0)+(cross?.wall?.65:0);
-    seams207.set(id,{age,ground,weight:weight+(pressed?8-shore:0),friends,railBank,shore:pressed,section:!!cross||!!pressed,width:pressed?shore:width});
+    if(worn216)statuses.delete(id);
+    seams207.set(id,{age,ground,worn216,weight:weight+(pressed?8-shore:0)+(worn216?(friends<=2?12:5):0),friends,railBank,shore:pressed,section:!!cross||!!pressed,width:pressed?shore:width});
    }
   }
   function focus198(allowed){

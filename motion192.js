@@ -102,7 +102,7 @@ function between(map,cover,prev,view){
  return true;
 }
 function sharp(map,style){
- if(!map||style==='minimal'||style==='tno'||style==='tfr')return;
+ if(!map||style==='satellite'||style==='minimal'||style==='tno'||style==='tfr')return;
  const B=true,src=map.getSource('red-territory');
  if(!src||map.__sharp192?.src===src&&map.__sharp192.b===B)return;
  for(const k of ['red','blue'])for(const suffix of ['-line','-captured-line']){

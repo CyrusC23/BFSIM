@@ -1,0 +1,145 @@
+// BFSIM · satellite view. The basemap never becomes simulation input.
+(function(w){
+'use strict';
+const palette={red:'#c83629',blue:'#1c91bd',redCaptured:'#923548',blueCaptured:'#395c9d',frontline:'#ffe4bb'};
+const homeAlpha=.64, captureAlpha=.73, capitalZoom=6.25;
+const transparent='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
+function register(lib){
+ // Same XYZ scheme and max zoom as google-satellite in the supplied viewer.
+ lib.addProtocol('bfsim-satellite',async(req,abort)=>{
+  const [,z,x,y]=/^bfsim-satellite:\/\/(\d+)\/(\d+)\/(\d+)$/.exec(req.url)||[];
+  if(!z)throw Error('Invalid satellite tile');
+  const ctl=new AbortController(),cancel=()=>ctl.abort();
+  abort?.signal.addEventListener('abort',cancel,{once:true});
+  const timer=setTimeout(cancel,4800);
+  try{
+   if(abort?.signal.aborted||w.navigator.onLine===false)throw Error('Unavailable');
+   // One retry for transient failures, sharing the same abort/deadline.
+   const first=(Number(x)+Number(y))%4;
+   for(let pass=0;pass<2;pass++){
+    const url='https://mt'+((first+pass)%4)+'.google.com/vt/lyrs=s&x='+x+'&y='+y+'&z='+z;
+    try{
+     const res=await fetch(url,{signal:ctl.signal,credentials:'omit'});
+     if(res.status>=400&&res.status<500)break;
+     if(!res.ok||!res.headers.get('Content-Type')?.startsWith('image/'))continue;
+     const data=await res.arrayBuffer();
+     if(data.byteLength)return {data};
+    }catch(err){if(ctl.signal.aborted||pass)throw err;}
+   }
+   throw Error('Tile unavailable');
+  }catch(err){
+   if(abort?.signal.aborted)throw err;
+   // Unavailable tiles reveal the bundled shaded land and sea underneath.
+   return {data:Uint8Array.from(atob(transparent),v=>v.charCodeAt(0)).buffer,cacheControl:'max-age=30'};
+  }finally{clearTimeout(timer);abort?.signal.removeEventListener('abort',cancel);}
+ });
+}
+function base(offline,countries){
+ const s=w.__TNO_MAP__.tfrBase(offline,countries);
+ const [background,land,coast]=s.layers;
+ background.paint={'background-color':'#1e386a'};
+ land.paint={'fill-color':'#446044','fill-opacity':.79,'fill-antialias':true};
+ coast.paint={'line-color':'#18263b','line-width':.72,'line-opacity':.4};
+ s.sources['sat-shade']={type:'raster',tiles:['tno-relief://{z}/{x}/{y}'],tileSize:512,maxzoom:5,attribution:'Natural Earth'};
+ s.sources['sat-photo']={type:'raster',tiles:['bfsim-satellite://{z}/{x}/{y}'],tileSize:256,maxzoom:19,attribution:'© Google World Imagery'};
+ s.layers=[background,
+  {id:'sat-shade',type:'raster',source:'sat-shade',paint:{'raster-opacity':.25,'raster-fade-duration':0}},
+  land,{id:'sat-photo',type:'raster',source:'sat-photo',paint:{'raster-saturation':-.08,'raster-contrast':.05,'raster-opacity':.97,'raster-fade-duration':0}},
+  coast];
+ if(s.sources['tno-countries'])s.layers.push({id:'sat-borders',type:'line',source:'tno-countries',
+   paint:{'line-color':'#e7c89b','line-opacity':.22,'line-width':.75}});
+ return s;
+}
+function apply(map,p){
+ const set=(id,props)=>{if(map.getLayer(id))for(const [k,v] of Object.entries(props))map.setPaintProperty(id,k,v);};
+ for(const k of ['red','blue']){
+  for(const suffix of ['-country-base-fill','-fill'])set(k+suffix,{'fill-opacity':homeAlpha,'fill-antialias':true});
+  set(k+'-captured-fill',{'fill-opacity':captureAlpha,'fill-antialias':true});
+  for(const suffix of ['-line','-captured-line'])set(k+suffix,{'line-opacity':.42,'line-blur':0,'line-width':.65});
+ }
+ for(const id of ['newly-captured-fill','newly-captured-outline','frontline-glow','units-layer']){
+  if(map.getLayer(id))map.setLayoutProperty(id,'visibility','none');
+ }
+ set('frontline-core',{'line-opacity':.52,'line-width':.72,'line-blur':.15});
+ if(map.getLayer('frontline-core'))map.moveLayer('frontline-core');
+ if(map.getSource('tno-country-labels')&&!map.getLayer('sat-names')){
+  map.addLayer({id:'sat-names',source:'tno-country-labels',type:'symbol',layout:{
+   'text-field':['get','name'],'text-font':['Open Sans Semibold','Arial Unicode MS Bold'],
+   'text-size':['interpolate',['linear'],['zoom'],2,10,5,15,8,20],'text-letter-spacing':.1,'text-padding':16},
+   paint:{'text-color':'#f1ece4','text-opacity':.35,'text-halo-color':'rgba(16,25,39,.68)','text-halo-width':1.25}});
+ }
+ if(map.getLayer('sat-names'))map.setLayoutProperty('sat-names','visibility',p.names?'visible':'none');
+ for(const layer of map.getStyle().layers){
+  const id=layer.id;
+  if(layer.source!=='cities'&&layer.source!=='public-place-labels')continue;
+  if(layer.type==='symbol'){
+   if(layer.layout?.['text-field'])set(id,{'text-opacity':.57,'text-halo-color':'rgba(19,30,46,.6)','text-halo-width':1});
+   if(layer.layout?.['icon-image'])set(id,{'icon-opacity':.68});
+  }else if(layer.type==='circle')set(id,{'circle-opacity':.45,'circle-stroke-opacity':.35});
+  const min=id.startsWith('sim-capital-')?capitalZoom:7.6;
+  map.setLayerZoomRange(id,Math.max(min,layer.minzoom||0),layer.maxzoom||24);
+ }
+}
+function hud(ctx,W,H,opt){
+ const live=!!opt.live,portrait=H>W,unit=Math.min(W/720,H/560,live?1.08:Infinity);
+ const pad=16*unit,stamp=String(opt.date||'').replace(/^(\d{4})[-/](\d+)[-/](\d+).*/,(_,y,m,d)=>y+'/'+Number(m)+'/'+Number(d));
+ ctx.save();
+ ctx.globalAlpha=1;ctx.fillStyle='white';ctx.textBaseline='top';ctx.textAlign='left';
+ ctx.shadowColor='rgba(0,0,0,.94)';ctx.shadowBlur=2.4*unit;ctx.shadowOffsetX=2.2*unit;ctx.shadowOffsetY=3.6*unit;
+ ctx.font='900 '+(54*unit)+'px Arial,sans-serif';ctx.lineWidth=1.1*unit;ctx.strokeStyle='#fff';
+ ctx.strokeText(stamp,pad,pad,W*.56);ctx.fillText(stamp,pad,pad,W*.56);
+ ctx.shadowBlur=ctx.shadowOffsetX=ctx.shadowOffsetY=0;
+ const scale=unit*(live ? .88 : 1),box=298*scale,bh=188*scale;
+ const x=W-box-pad-(live?39:0),y=portrait?Math.min(H*.18,139*unit):Math.max(12*unit,live?72*unit:pad);
+ ctx.fillStyle='rgba(6,14,35,.61)';ctx.fillRect(x,y,box,bh);
+ ctx.strokeStyle='rgba(218,231,254,.42)';ctx.lineWidth=Math.max(.65,scale);ctx.strokeRect(x,y,box,bh);
+ ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.font='500 '+(27*scale)+'px sans-serif';ctx.fillText('损失',x+box/2,y+26*scale);
+ ctx.textAlign='left';
+ for(const [i,side] of ['blue','red'].entries()){
+  const row=y+scale*(78+65*i);
+  ctx.save();w.__SAT_FLAGS216__?.(ctx,side,x+18*scale,row-20*scale,66*scale,40*scale);ctx.restore();
+  ctx.fillStyle='#fff';ctx.font='bold '+(37*scale)+'px Arial,sans-serif';
+  ctx.shadowColor='rgba(0,0,0,.95)';ctx.shadowOffsetY=2*scale;ctx.shadowBlur=3*scale;
+  ctx.fillText(String(Math.round(opt[side+'Loss']||0)),x+101*scale,row+scale,181*scale);
+  ctx.shadowBlur=ctx.shadowOffsetY=0;
+ }
+ if(!live){
+  ctx.font='500 '+(11*unit)+'px Arial,sans-serif';ctx.fillStyle='rgba(255,255,255,.89)';
+  ctx.textBaseline='bottom';ctx.textAlign='right';ctx.shadowColor='#000';ctx.shadowBlur=3*unit;
+  ctx.fillText('© Google World Imagery  ·  Natural Earth',W-pad,H-9*unit);
+ }
+ ctx.restore();
+}
+function loss(s){
+ return (s?.militaryLosses||0)+(s?.civilianLosses||0)+(s?.surrendered||0);
+}
+function mount(canvas){
+ const store=w.__SIM_STORE__,sync=w.__SIM_RENDER_SYNC__;
+ let handle=0,key='';
+ function draw(){
+  handle=0;
+  const state=store.getState(),red=sync.shownTeam(state,'red'),blue=sync.shownTeam(state,'blue');
+  const opts={live:true,date:sync.shownDate(),redLoss:loss(red),blueLoss:loss(blue)};
+  const W=canvas.clientWidth,H=canvas.parentElement.clientHeight,dpr=Math.min(2.5,w.devicePixelRatio||1);
+  if(!W||!H)return;
+  const stamp=[W,H,dpr,opts.date,opts.redLoss,opts.blueLoss,red.iso3,blue.iso3].join('|');
+  if(key===stamp)return;
+  key=stamp;
+  const h=Math.min(H,Math.ceil(Math.min(W/720,H/560,1.08)*340));
+  if(canvas.width!==Math.round(W*dpr)||canvas.height!==Math.round(h*dpr)){
+   canvas.style.height=h+'px';canvas.width=Math.round(W*dpr);canvas.height=Math.round(h*dpr);
+  }
+  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,h);
+  hud(ctx,W,H,opts);
+  canvas.setAttribute('aria-label',opts.date+' 蓝方损失 '+opts.blueLoss+' 红方损失 '+opts.redLoss);
+ }
+ const schedule=()=>{if(!handle)handle=requestAnimationFrame(draw);};
+ const refresh=()=>{key='';schedule();};
+ const watch=new ResizeObserver(refresh);watch.observe(canvas.parentElement);
+ const a=store.subscribe(schedule),b=sync.subscribeDate(schedule);
+ w.addEventListener('bfsim-flag-ready',refresh);draw();
+ return ()=>{watch.disconnect();a();b();cancelAnimationFrame(handle);w.removeEventListener('bfsim-flag-ready',refresh);};
+}
+w.__SAT216__={register,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
+})(window);

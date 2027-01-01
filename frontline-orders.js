@@ -114,7 +114,27 @@ function balanced(ratio,effective,previous=false,staticRatio=ratio){const limit=
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const advantageModes=Object.freeze(['auto','red','stalemate','blue']);
 const normalizeAdvantage=mode=>advantageModes.includes(mode)?mode:'auto';
-function phase(tick,ratio,effective,previous,dominant,seed,staticRatio=ratio,redRatio=null,manualMode='auto',manualStart=0){
+// Confirm an advantage across turns. Store it on the recorded phase so
+// scrubbing, restarting and changing team values cannot leak a stale lead.
+function phase(...args){
+ const [tick,,effective,previous,dominant]=args, p=basePhase(...args);
+ if(p.manualMode)return p;
+ const same=previous?.candidate216===dominant;
+ p.candidate216=dominant;
+ p.run216=effective>=1.42?(same?(previous.run216||0):0)+1:0;
+ if(effective>=1.85||p.run216>=2||previous?.leader216===dominant&&effective>=1.20){
+  p.leader216=dominant;
+  // The occasional defensive turn is for recovering lost home ground.
+  if(p.side!==dominant&&(p.opening||tick%5!==4)){
+   p.side=dominant;p.intensity=1;p.opening=false;
+  }
+ }
+ return p;
+}
+function inBounds216(phase,side,cell){
+ return !phase?.leader216||side===phase.leader216||(cell?.initialOriginalOwner||cell?.originalOwner)===side;
+}
+function basePhase(tick,ratio,effective,previous,dominant,seed,staticRatio=ratio,redRatio=null,manualMode='auto',manualStart=0){
  const mode=normalizeAdvantage(manualMode);
  if(mode!=='auto'){
   const day=Math.max(0,Math.floor(tick)),start=Number.isFinite(manualStart)?Math.max(0,Math.min(day,Math.floor(manualStart))):0,elapsed=day-start;
@@ -143,9 +163,9 @@ function quietRound(){return false;}
 function quietBudget(board,front,intensity=1){if(front<=0||board<=0)return 0;const f=clamp(Number(intensity)||1,.05,1.35);return Math.max(1,Math.min(32,Math.ceil(board*.004*f),Math.ceil(front*.18*f)));}
 function phaseOutcome(state,redDelta,board){const gain=clamp((Number(redDelta)||0)/Math.max(1,board*.02),-1,1);return {...state,momentum:clamp((Number(state.momentum)||0)*.91+gain*.12,-.7,.7)};}
 function recentChanges(history,rounds=5){const out=new Set();if(!Array.isArray(history))return out;for(let i=history.length-1;i>=Math.max(1,history.length-rounds);i--){const a=history[i-1]?.cellOwners,b=history[i]?.cellOwners;if(!a||!b||a===b)continue;for(const id in b)if(a[id]&&a[id]!==b[id])out.add(id);}return out;}
-function correctionBudget(ratio,dominant,contact){const limited=!!contact&&Number.isFinite(ratio)&&ratio>=3;const weak=dominant==='red'?'blue':'red',used={red:0,blue:0};return {weak:limited?weak:null,remaining(side){return limited&&side===weak?Math.max(0,3-used[side]):Infinity;},allows(side,id,cells,kind){if(!limited||side!==weak)return true;if(used[side]>=3)return false;return kind==='pocket'||kind==='ordinary'||(cells[id]?.initialOriginalOwner||cells[id]?.originalOwner)===side;},claim(side,count=1){used[side]+=Math.max(0,count);}};}
+function correctionBudget(ratio,dominant,contact,phase){const limited=!!contact&&Number.isFinite(ratio)&&ratio>=3;const weak=dominant==='red'?'blue':'red',used={red:0,blue:0};return {weak:limited?weak:null,remaining(side){return limited&&side===weak?Math.max(0,3-used[side]):Infinity;},allows(side,id,cells,kind){if(kind!=='pocket'&&!inBounds216(phase,side,cells[id]))return false;if(!limited||side!==weak)return true;if(used[side]>=3)return false;return kind==='pocket'||kind==='ordinary'||(cells[id]?.initialOriginalOwner||cells[id]?.originalOwner)===side;},claim(side,count=1){used[side]+=Math.max(0,count);}};}
 // Pause only after a committed tick completes every pending target for an opted-in side.
 function completedSides(before,after){if(before?.status!=='running'||after?.status!=='running'||after.winner||after.tick===before.tick||before.isRecordingVideo||before.replayIndex!=null)return [];return sides.filter(side=>{if(!before.frontlineAutoPaused?.[side]||!before.frontlinePauseOnDone?.[side])return false;const pending=activeAll(before.frontlineOrders,side,before.cells);return pending.length>0&&pending.every(({original})=>(original.targets||original.ids).every(id=>after.cells?.[id]?.owner===side))&&!activeAll(after.frontlineOrders,side,after.cells).length;});}
 function capitalTarget(team,cells,disabled=false){const id=team?.capitalCell;return !disabled&&id&&cells[id]?.owner===team.id?id:null;}
-return Object.freeze({advantageModes,normalizeAdvantage,completedSides,active,activeAll,list,make,target,select,prune,chainedStart,directedRegion,mix,pace,pickSectors,batchBudget,groups,recentFocus,focusedSectors,fragmentRejects,capitalTarget,recentReversals,balanced,phase,quietRound,quietBudget,phaseOutcome,recentChanges,correctionBudget});
+return Object.freeze({advantageModes,normalizeAdvantage,completedSides,active,activeAll,list,make,target,select,prune,chainedStart,directedRegion,mix,pace,pickSectors,batchBudget,groups,recentFocus,focusedSectors,fragmentRejects,capitalTarget,recentReversals,balanced,phase,inBounds216,quietRound,quietBudget,phaseOutcome,recentChanges,correctionBudget});
 });
