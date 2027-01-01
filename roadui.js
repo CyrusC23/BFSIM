@@ -5,6 +5,11 @@
  <h3 style="display:flex;gap:7px;align-items:center"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#ffc36b" stroke-width="1.7"><path d="M3 16l4-6 5-2 3-6M7 10L3 3M12 8l3 7"/><circle cx="7" cy="10" r="2" fill="#203140"/></svg> 战线与路网</h3>
  <label>动态战线<input type="checkbox" data-rn="dynamic"></label>
  <p data-rh="dynamic"></p>
+ <label>启用路网<input type="checkbox" data-rn="enabled"></label>
+ <p data-rh="network"></p>
+ <div data-network215>
+ <label>显示路网线路<input type="checkbox" data-rn="visible"></label>
+ <p>仅影响地图与导出画面，保留路网规则。</p>
  <label><span style="color:#ffaba6">红方策略</span><select data-rn="red">${menu}</select></label><p data-rh="red"></p>
  <label><span style="color:#a0ccff">蓝方策略</span><select data-rn="blue">${menu}</select></label><p data-rh="blue"></p>
  <label>路网影响<select data-rn="weight"><option value="50">轻微 · 50%</option><option value="100">标准 · 100%</option><option value="150">强化 · 150%</option></select></label>
@@ -12,6 +17,7 @@
  <span style="display:flex;align-items:center;gap:7px"><i data-line207="1" style="width:34px;border-top:1px solid #e8bf53;opacity:.42"></i>高速公路 / 干道</span>
  <span style="display:flex;align-items:center;gap:7px"><i data-line207="2" style="width:34px;border-top:1px solid #f5dfa0;opacity:.48"></i>铁路</span></div>
  <p>TFR、TNO 使用半透明灰白线，其他底图使用金色线。较亮的线为铁路。</p>
+ </div>
  <div data-rh="stats" style="border-radius:8px;background:#0e1b27;padding:9px 11px;font-weight:500;line-height:1.8;font-size:12px;white-space:pre-wrap;color:#d8e5ed"></div>
  <button type="button" data-trace185 hidden style="width:100%;margin-top:8px;border:1px solid #a89256;border-radius:8px;background:#313328;color:#ffeca9;font-size:13px;padding:9px">在地图上查看本回合路线与目标</button>
  <button type="button" data-inspect180 style="width:100%;margin-top:8px;border:1px solid #547181;border-radius:8px;background:#20394c;color:#effaff;font-size:13px;padding:9px">点图查询地形与补给</button>
@@ -49,6 +55,9 @@
    },450);
   }
   const s=w.__SIM_STORE__?.getState(),cfg=N.settings(),stats=N.stats(),busy=w.__VIDEO_VERSION__.isBusy();
+  const enabled=cfg.enabled!==false;
+  el.querySelector('[data-network215]').hidden=!enabled;
+  el.querySelector('[data-rh="network"]').textContent=enabled?'关闭后停用铁路、公路的推进和补给效果，并隐藏线路。':'路网已关闭，保留地形和常规补给。重新开启可恢复原策略。';
   const muted=['tno','tfr'].includes(s?.mapStyle);
   el.querySelector('[data-line207="1"]').style.borderTopColor=muted?'#d5dbe0':'#e8bf53';
   el.querySelector('[data-line207="2"]').style.borderTopColor=muted?'#f2f4f6':'#f5dfa0';
@@ -56,7 +65,7 @@
   inspect.disabled=busy||!s?.mapInstance||s.replayIndex!=null;
   inspect.onclick=()=>{w.__V98_UI__.close();inspect180(s.mapInstance);};
   for(const input of el.querySelectorAll('[data-rn]')){
-   const k=input.dataset.rn;if(input.type==='checkbox')input.checked=cfg[k];else input.value=cfg[k];
+   const k=input.dataset.rn;if(input.type==='checkbox')input.checked=cfg[k]!==false;else input.value=cfg[k];
    input.disabled=busy||(k==='weight'&&cfg.red==='off'&&cfg.blue==='off');
    input.onchange=()=>{N.change({[k]:input.type==='checkbox'?input.checked:input.value});paint();};
   }
@@ -64,8 +73,9 @@
   el.querySelector('[data-rh="dynamic"]').textContent=cfg.dynamic?'根据近六回合的归属变化调整活跃范围，连续争夺后可短暂整顿。':'沿用经典节奏。双方策略仍可单独设置。';
   const r=s?.history?.[s.replayIndex??s.history.length-1]?.front178;
   const trace=el.querySelector('[data-trace185]');
-  trace.hidden=busy||!s?.mapInstance||!Object.keys(r?.rail||{}).some(k=>r.railState?.[k]?.axes?.some(x=>x.goal));
+  trace.hidden=!enabled||busy||!s?.mapInstance||!Object.keys(r?.rail||{}).some(k=>r.railState?.[k]?.axes?.some(x=>x.goal));
   trace.onclick=()=>{w.__V98_UI__.close();trace185(w.__SIM_STORE__.getState());};
+  el.querySelector('[data-rh="stats"]').hidden=!enabled;
   el.querySelector('[data-rh="stats"]').textContent=busy?'导出中，设置暂时锁定。':!stats||s?.status==='setup'?'开局后显示路网连接、地形与平均补给。':(stats.links?
     '公路连接 '+stats.trunk.toLocaleString()+'   ·   铁路连接 '+stats.rail.toLocaleString():'当前棋盘没有跨格线路，补给依赖城市与本地储备。')+
    (stats.logistics&&s.replayIndex==null?summary180(stats.logistics):'')+
@@ -89,6 +99,7 @@
  function caption(s){
   const cfg=s.rules178||N.initial(),r=s.history?.[s.replayIndex??s.history.length-1]?.front178;
   const rec=r?.rail?.[r?.side],cut=s.replayIndex==null?N.stats()?.logistics?.screens:0;
+  if(cfg.enabled===false)return '路网已关闭';
   return '红方 '+modes[cfg.red][0]+'　·　蓝方 '+modes[cfg.blue][0]+(r?'　|　'+r.stage:'')+
    (rec?' '+rec.steps+' 格'+(rec.axes>1?' · '+rec.axes+' 路':''):'')+(cut?'　封锁 '+cut+' 格':'');
  }

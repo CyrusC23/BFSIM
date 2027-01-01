@@ -22,7 +22,7 @@ function simplify(ps,epsilon){
  }
  return ps.filter((p,i)=>keep[i]);
 }
-function trace(img,uv,tolerance){
+function trace(img,uv,tolerance,mode="mixed",edgeTolerance=34){
  const {width:W,height:H,data:d}=img,[u,v]=uv;
  if(!(u>=0&&u<1&&v>=0&&v<1))throw Error('请点在参考图内。');
  const sx=Math.floor(u*W),sy=Math.floor(v*H),stride=W+2,start=(sy+1)*stride+sx+1;
@@ -50,19 +50,41 @@ function trace(img,uv,tolerance){
  }
  const pick=samples.sort((a,b)=>b.votes-a.votes||a.dist-b.dist)[0];
  let ref=pick.i,seed=pick.pos;
+ // A small enclosed shape should not inherit a larger neighbour's sample.
+ const center=(sy*W+sx)*4;
+ if(d[center+3]>=55){
+  let equal=0;
+  for(let y=Math.max(0,sy-1);y<=Math.min(H-1,sy+1);y++)
+   for(let x=Math.max(0,sx-1);x<=Math.min(W-1,sx+1);x++){
+    const j=(y*W+x)*4;
+    if(d[j+3]>=55&&Math.max(Math.abs(d[center]-d[j]),Math.abs(d[center+1]-d[j+1]),Math.abs(d[center+2]-d[j+2]))<16)equal++;
+   }
+  if(equal>=6||mode==="edge"){seed=start;ref=center;}
+ }
  const tol=Math.min(80,Math.max(4,+tolerance||26));
+ const byEdge=mode!=="color",byColor=mode!=="edge";
+ const edge=Math.max(6,Math.min(96,Number(edgeTolerance)||34));
+ // Store blocked transitions, not blocked pixels, so narrow strips remain selectable.
+ const walls=byEdge?new Uint8Array(stride*(H+2)):null;
+ const contrast=(a,b)=>Math.max(Math.abs(d[a]-d[b]),Math.abs(d[a+1]-d[b+1]),Math.abs(d[a+2]-d[b+2]));
  const mask=new Uint8Array(stride*(H+2)),q=new Int32Array(W*H);
  const dirs=[1,stride,-1,-stride],lim=tol*tol*3;
  const R=d[ref],G=d[ref+1],B=d[ref+2],sat=Math.max(R,G,B)-Math.min(R,G,B);
  for(let y=0,i=0;y<H;y++)for(let x=0,k=(y+1)*stride+1;x<W;x++,k++,i+=4){
   if(d[i+3]<55)continue;
+  if(byEdge){
+   if(x&&contrast(i,i-4)>=edge){walls[k]|=4;walls[k-1]|=1;}
+   if(y&&contrast(i,i-W*4)>=edge){walls[k]|=8;walls[k-stride]|=2;}
+  }
+  if(!byColor){mask[k]=1;continue;}
   const r=d[i]-R,g=d[i+1]-G,b=d[i+2]-B,brightness=(r+g+b)/3;
   const chroma=(r-brightness)**2+(g-brightness)**2+(b-brightness)**2;
   // Shaded relief changes brightness much more than hue.
   const cost=chroma*1.13+brightness*brightness*(sat>30?1.08:2.35);
   if(cost<=lim)mask[k]=1;
-  else if(cost<lim*4.6)mask[k]=3;
+  else if(mode==="mixed"&&cost<lim*4.6)mask[k]=3;
  }
+ if(mode==="mixed")
  // Bridge only soft, very thin strokes flanked by matching interiors.
  // Never traverse transparent gaps or strongly contrasting outlines.
  for(let y=0;y<H;y++)for(let x=0,k=(y+1)*stride+1;x<W;x++,k++){
@@ -83,6 +105,7 @@ function trace(img,uv,tolerance){
   for(let j=0;j<count;j++){
    const i=q[j];if(i<top)top=i;
    for(let h=0;h<4;h++){
+    if(walls&&(walls[i]&(1<<h)))continue;
     const k=i+dirs[h];
     if(mask[k]!==1&&!(soft&&mask[k]===4))continue;
     mask[k]=2;q[count++]=k;
@@ -90,8 +113,8 @@ function trace(img,uv,tolerance){
   }
  }
  flood(true);
- if(count>W*H*.94)throw Error('颜色扩散到整张图，请调低容差后再点。');
- if(count<12)throw Error('选区过小，请避开标记或提高颜色容差。');
+ if(count>W*H*.94)throw Error('选区覆盖了几乎整张图，请降低容差或切换识别方式。');
+ if(count<12)throw Error('选区过小，请避开标记或提高容差。');
  // Follow directed outside edges clockwise, keeping the selected face on the right.
  const right=[0,-1,-stride-1,-stride],left=[-stride,0,-1,-stride-1];
  const path=[],outside=[],crop=[];
@@ -161,7 +184,7 @@ function trace(img,uv,tolerance){
    while(i<end&&flags[at(i)])i++;
   }
  }
- if(!pieces.length||pieces.length>60||pieces.flat().length>2600)throw Error('断点过多，请调整颜色容差或使用更清晰的参考图。');
+ if(!pieces.length||pieces.length>60||pieces.flat().length>2600)throw Error('断点过多，请调整容差或使用更清晰的参考图。');
  return {parts:pieces.map(part=>part.map(([x,y])=>[x/W,y/H])),pending:!!missing};
 }
 w.__FILL180__={pixels,trace};
