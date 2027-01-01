@@ -290,7 +290,17 @@ function mount(parent,canvas,m){
   if(!config().enabled)store.setState({captions219:{...config(),enabled:true}});
   refresh();
  }
+ let hold=null;
+ function endHold(){
+  if(!hold)return;
+  clearTimeout(hold.timer);hold=null;
+  ui.grouped=ui.adjusting=false;
+ }
+ w.addEventListener('blur',endHold);
+ doc.addEventListener('visibilitychange',endHold);
+ dialog.addEventListener('pointerdown',endHold,true);
  function close(cancel){
+  endHold();
   stop();drag=null;ui.pointers.clear();ui.grouped=false;ui.adjusting=false;
   dialog.close();
   if(cancel){store.setState({captions219:ui.backup});seek(ui.index)}
@@ -317,7 +327,38 @@ function mount(parent,canvas,m){
   num.onchange=()=>{if(num.value!==''&&Number.isFinite(+num.value))apply(+num.value)};
   num.onblur=()=>{if(ui?.dialog===dialog)refresh()};
   num.onkeydown=e=>{if(e.key==='Enter')num.blur()};
-  field.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>apply(+num.value+(i?1:-1)));
+  field.querySelectorAll('button').forEach((b,i)=>{
+   const direction=i?1:-1;
+   b.style.cssText='touch-action:none;-webkit-touch-callout:none';
+   b.oncontextmenu=e=>e.preventDefault();
+   b.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0||b.disabled||drag)return;
+    doc.activeElement?.blur();
+    b.setPointerCapture(e.pointerId);
+    const press=hold={id:e.pointerId,start:e.timeStamp,side:selection,tick:time(),initial:+num.value};
+    ui.adjusting=true;ui.grouped=false;
+    function repeat(stamp,final=false){
+     if(hold!==press)return;
+     if(!dialog.open||b.disabled||preview||selection!==press.side||time()!==press.tick)return endHold();
+     const ms=Math.max(0,stamp-press.start);
+     const steps=1+(ms>=300?1+Math.floor(Math.min(ms-300,560)/70):0)
+      +Math.floor(Math.max(0,Math.min(ms-860,600))/40)+2*Math.floor(Math.max(0,ms-1460)/40);
+     const v=clamp(press.initial+direction*steps,+num.min,+num.max);
+     if(v!==+num.value)apply(v);
+     if(!final&&v!==+num.min&&v!==+num.max)
+      press.timer=setTimeout(()=>repeat(performance.now()),ms<300?300-ms:40);
+    }
+    press.finish=stamp=>repeat(stamp,true);
+    repeat(e.timeStamp);
+   };
+   b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{
+    if(hold?.id!==e.pointerId)return;
+    if(e.type==='pointerup')hold.finish(e.timeStamp);
+    endHold();
+   };
+   // Pointer presses already applied the first step. Keep keyboard and assistive clicks.
+   b.onclick=e=>{if(e.detail===0&&!e.pointerType)apply(+num.value+direction)};
+  });
   // Relative, fine-grained scrubbing. A tap or small vertical wobble changes nothing.
   const label=field.firstElementChild;
   let start=null;
@@ -344,7 +385,8 @@ function mount(parent,canvas,m){
  $('play').onclick=play;
  for(const [k,fn] of Object.entries({pointerdown:down,pointermove:move,pointerup:release,pointercancel:release,lostpointercapture:release}))stage.addEventListener(k,fn);
  refresh();
- return ()=>{stop();cancelAnimationFrame(scrub);drag=null;resize.disconnect();dialog.remove();panel.remove();ui=null};
+ return ()=>{endHold();w.removeEventListener('blur',endHold);doc.removeEventListener('visibilitychange',endHold);
+  stop();cancelAnimationFrame(scrub);drag=null;resize.disconnect();dialog.remove();panel.remove();ui=null};
 }
 const css=doc.createElement('style');
 css.textContent=`
