@@ -1,0 +1,495 @@
+/* V5 focused fixes — keep native V5 UI, only repair report/replay/image-generator geometry. */
+
+/* Three independent replay image-generation entrances. */
+#ux-replay-image-tools {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 12px;
+  background: rgba(8,13,24,.88);
+  width: 100%;
+  max-width: 100%;
+}
+#ux-replay-image-tools button {
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 9px;
+  background: rgba(255,255,255,.035);
+  color: rgba(255,255,255,.72);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+#ux-replay-image-tools button:hover { background: rgba(255,255,255,.09); color: #fff; }
+
+/* Static analysis image viewer. It is independent of the live map. */
+.ux-analysis-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 310;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  background: rgba(2,6,12,.88);
+  backdrop-filter: blur(12px);
+}
+.ux-analysis-card {
+  width: min(1240px,100%);
+  max-height: calc(100dvh - 24px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 18px;
+  background: #07101d;
+  color: #fff;
+  box-shadow: 0 28px 80px rgba(0,0,0,.52);
+}
+.ux-analysis-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.ux-analysis-head > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ux-analysis-head strong { font-size: 14px; font-weight: 950; }
+.ux-analysis-head span { color: rgba(255,255,255,.44); font-size: 9px; }
+.ux-analysis-head button {
+  width: 34px; height: 34px; flex: 0 0 34px;
+  border: 1px solid rgba(255,255,255,.1); border-radius: 10px;
+  color: #fff; background: rgba(255,255,255,.05); font-size: 22px; line-height: 1;
+}
+.ux-analysis-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 260px;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: #02070d;
+  -webkit-overflow-scrolling: touch;
+}
+.ux-analysis-stage canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100dvh - 188px);
+  object-fit: contain;
+  border-radius: 8px;
+  background: #bae6fd;
+  box-shadow: 0 14px 42px rgba(0,0,0,.34);
+}
+.ux-analysis-loading {
+  position: absolute;
+  left: 50%; bottom: 22px; transform: translateX(-50%);
+  padding: 7px 11px;
+  border: 1px solid rgba(255,255,255,.1); border-radius: 9px;
+  background: rgba(2,6,12,.84); color: rgba(255,255,255,.72); font-size: 10px;
+}
+.ux-analysis-info {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border-top: 1px solid rgba(255,255,255,.07);
+  background: rgba(255,255,255,.018);
+  color: rgba(255,255,255,.56);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.ux-analysis-actions {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 9px 14px max(9px,env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(255,255,255,.07);
+}
+.ux-analysis-actions button {
+  min-width: 96px;
+  padding: 9px 13px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 10px;
+  background: rgba(255,255,255,.05);
+  color: rgba(255,255,255,.75);
+  font-size: 10px;
+  font-weight: 900;
+}
+.ux-analysis-actions button[data-save] { background: #f5c453; border-color: #f5c453; color: #07101d; }
+
+/* Always-visible exit for HD image generator, without restyling the native modal. */
+#ux-hd-exit {
+  position: fixed;
+  top: max(12px,env(safe-area-inset-top));
+  right: max(12px,env(safe-area-inset-right));
+  z-index: 340;
+  padding: 9px 14px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 11px;
+  background: rgba(15,23,42,.94);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 9px 28px rgba(0,0,0,.35);
+}
+
+/* Native battle report / battle schematic: intentionally no overrides. */
+
+/* Export source switch used by the HD situation image and the three replay analysis images. */
+.ux-analysis-source,
+#ux-hd-map-source {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(255,255,255,.07);
+  background: rgba(255,255,255,.018);
+}
+.ux-analysis-source > span,
+.ux-hd-source-label {
+  flex: 0 0 auto;
+  color: rgba(255,255,255,.52);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .08em;
+}
+.ux-analysis-source > small {
+  min-width: 0;
+  margin-left: auto;
+  color: rgba(255,255,255,.42);
+  font-size: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ux-source-switch {
+  display: inline-flex;
+  min-width: 0;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 10px;
+  background: rgba(0,0,0,.18);
+}
+.ux-source-switch button {
+  min-width: 76px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255,255,255,.50);
+  font-size: 9px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.ux-source-switch button.is-active {
+  background: rgba(245,196,83,.96);
+  color: #07101d;
+  box-shadow: 0 3px 12px rgba(0,0,0,.20);
+}
+.ux-source-switch button:disabled { opacity: .55; }
+
+/* Keep the uploaded V5 battle-report / battle-map visual style untouched.
+   Only the geometry/scroll/resize rules above apply to it. */
+
+/* Analysis maps use the native V5 offline-map palette when offline source is selected. */
+.ux-analysis-stage canvas { background:#bae6fd; image-rendering:auto; }
+
+@media (max-width:760px) {
+  .ux-analysis-source, #ux-hd-map-source {
+    gap: 7px;
+    padding: 7px 9px;
+    flex-wrap: wrap;
+  }
+  .ux-analysis-source > small {
+    width: 100%;
+    margin-left: 0;
+    white-space: normal;
+  }
+  .ux-source-switch { margin-left: auto; }
+  .ux-source-switch button { min-width: 68px; padding: 6px 8px; }
+}
+
+/* HD situation-image zoom controls. */
+#ux-hd-zoom {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(255,255,255,.07);
+  background: rgba(255,255,255,.018);
+}
+.ux-hd-zoom-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 10px;
+  background: rgba(0,0,0,.18);
+}
+.ux-hd-zoom-buttons button {
+  min-width: 34px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255,255,255,.05);
+  color: rgba(255,255,255,.78);
+  font-size: 11px;
+  font-weight: 900;
+}
+.ux-hd-zoom-buttons button:last-child { min-width: 52px; }
+.ux-hd-zoom-buttons span {
+  min-width: 48px;
+  text-align: center;
+  color: #f5c453;
+  font-size: 10px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width:760px) {
+  #ux-hd-zoom { padding: 7px 9px; }
+  .ux-hd-zoom-buttons { margin-left: auto; }
+}
+
+/* V8: analysis-image battlefield zoom controls. */
+.ux-analysis-zoom {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid rgba(255,255,255,.07);
+  background: rgba(255,255,255,.012);
+}
+.ux-analysis-zoom > span {
+  color: rgba(255,255,255,.52);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .08em;
+}
+.ux-analysis-zoom > div {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 9px;
+  background: rgba(0,0,0,.18);
+}
+.ux-analysis-zoom button {
+  min-width: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255,255,255,.05);
+  color: rgba(255,255,255,.80);
+  font-size: 10px;
+  font-weight: 900;
+}
+.ux-analysis-zoom button:last-child { min-width: 48px; }
+.ux-analysis-zoom b {
+  min-width: 44px;
+  text-align: center;
+  color: #f5c453;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width:760px) {
+  .ux-analysis-zoom { padding: 6px 9px; }
+  .ux-analysis-zoom button { min-width: 32px; padding: 6px 7px; }
+}
+
+/* V10: continuous analysis-map zoom preview. */
+.ux-analysis-stage canvas {
+  transform-origin: center center;
+  will-change: transform;
+  transition: none !important;
+}
+.ux-analysis-zoom .ux-analysis-zoom-controls {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 260px) auto auto auto;
+  align-items: center;
+  gap: 5px;
+  width: min(620px, 74vw);
+  padding: 3px;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 10px;
+  background: rgba(0,0,0,.18);
+}
+.ux-analysis-zoom input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  accent-color: #f5c453;
+  touch-action: manipulation;
+}
+.ux-analysis-zoom .ux-analysis-zoom-controls > b {
+  min-width: 48px;
+  text-align: center;
+  color: #f5c453;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width:760px) {
+  .ux-analysis-zoom {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .ux-analysis-zoom .ux-analysis-zoom-controls {
+    width: 100%;
+    grid-template-columns: 34px minmax(90px,1fr) 48px 34px 46px;
+  }
+}
+
+/* V65 custom-country editor: keep controls inside the viewport and leave the map visible. */
+.ux-country-editor-shell {
+  left: 12px;
+  top: 12px;
+  bottom: 12px;
+  width: min(430px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+}
+.ux-country-editor-panel {
+  width: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.ux-country-editor-panel > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.ux-country-editor-panel button,
+.ux-country-editor-panel input,
+.ux-country-editor-panel select {
+  max-width: 100%;
+}
+@media (max-width: 720px) {
+  .ux-country-editor-shell {
+    left: 8px;
+    right: 8px;
+    top: auto;
+    bottom: 8px;
+    width: auto;
+    max-height: 48vh;
+  }
+  .ux-country-editor-panel {
+    border-radius: 16px;
+    max-height: 48vh;
+  }
+}
+
+/* V65 final editor layout: compact docked tool panel; alignment mode can use the map without clipping. */
+.ux-country-editor-shell {
+  position: fixed !important;
+  inset: 12px auto 12px 12px;
+  width: min(400px, calc(100vw - 96px));
+  max-height: calc(100dvh - 24px);
+  z-index: 90 !important;
+}
+.ux-country-editor-panel {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-gutter: stable;
+  contain: layout style;
+}
+.ux-country-editor-panel .flex { min-width: 0; }
+.ux-country-editor-panel input[type="text"],
+.ux-country-editor-panel input[type="number"],
+.ux-country-editor-panel select { min-width: 0; }
+.ux-country-editor-aligning {
+  inset: 0 !important;
+  width: 100vw !important;
+  max-height: 100dvh !important;
+}
+.ux-country-editor-aligning .ux-country-editor-panel {
+  width: 100% !important;
+  max-width: 100% !important;
+  max-height: 100dvh !important;
+  overflow: visible !important;
+}
+@media (max-width: 720px) {
+  .ux-country-editor-shell:not(.ux-country-editor-aligning) {
+    left: 8px !important;
+    right: 8px !important;
+    top: auto !important;
+    bottom: 8px !important;
+    width: auto !important;
+    max-height: 44dvh !important;
+  }
+  .ux-country-editor-shell:not(.ux-country-editor-aligning) .ux-country-editor-panel {
+    max-height: 44dvh !important;
+  }
+}
+
+
+/* V66 custom-country editor cleanup: the collapsed state must collapse the outer shell too. */
+.ux-country-editor-shell:not(.ux-country-editor-aligning) {
+  width: min(360px, calc(100vw - 24px)) !important;
+  max-height: calc(100dvh - 24px) !important;
+}
+.ux-country-editor-shell:not(.ux-country-editor-aligning) .ux-country-editor-panel {
+  width: 100% !important;
+  max-height: calc(100dvh - 24px) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning) {
+  width: auto !important;
+  max-width: min(210px, calc(100vw - 24px)) !important;
+  height: auto !important;
+  bottom: auto !important;
+}
+.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning) .ux-country-editor-panel {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 210px !important;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 6px !important;
+}
+@media (max-width: 720px) {
+  .ux-country-editor-shell:not(.ux-country-editor-aligning) {
+    left: 8px !important;
+    right: 8px !important;
+    top: 8px !important;
+    bottom: auto !important;
+    width: auto !important;
+    max-height: calc(100dvh - 16px) !important;
+  }
+  .ux-country-editor-shell:not(.ux-country-editor-aligning) .ux-country-editor-panel {
+    max-height: min(62dvh, 560px) !important;
+  }
+  .ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning) {
+    right: auto !important;
+    width: auto !important;
+    max-width: 210px !important;
+  }
+}
+
+
+/* V67 collapsed custom-country editor: one clean reopen pill only. */
+.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning){left:12px!important;top:12px!important;right:auto!important;bottom:auto!important;width:auto!important;height:auto!important;max-width:min(270px,calc(100vw - 24px))!important;max-height:none!important;}
+.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning) .ux-country-editor-panel{width:auto!important;min-width:0!important;max-width:min(270px,calc(100vw - 24px))!important;height:auto!important;max-height:none!important;padding:0!important;overflow:hidden!important;border-radius:14px!important;}
+.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning) .ux-country-editor-panel>*{display:none!important;}
+.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning) .ux-country-editor-panel>.ux-country-editor-collapsed-pill{display:flex!important;min-height:40px;padding:9px 12px!important;margin:0!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ux-country-editor-collapsed-pill span{overflow:hidden;text-overflow:ellipsis;}
+@media(max-width:720px){.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning){left:8px!important;top:8px!important;right:auto!important;bottom:auto!important;max-width:calc(100vw - 16px)!important;}}
+
+/* V75: city points remain visible, city-name overlays stay hidden. */
+.ux-v72-city-label-overlay { display: none !important; }

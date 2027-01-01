@@ -1,0 +1,10 @@
+V107: Basemap shadedrelief.jpg 10800×5400 (shadedrelief.com), 1365 512px visual raster tiles. Source-native mild sharpening, dark neutral grayscale; no synthetic terrain. Existing map coastline mask retained. No elevation data or simulation use.
+V105 visual raster: NOAA ETOPO1 / etopo1.jpg (5400x2700), distributed by matplotlib basemap-data 2.0.0. Source file supplied in current work session. Derived tiles use Web Mercator, fixed multi-scale decorative texture, relief gradients and alpha-compensated additive colors. Visual only; not elevation data or simulation input. Source distribution license texts retained. Lakes are GSHHG intermediate polygons, display only.
+
+Previous release notes:
+Visual relief source: shadedrelief.jpg (10800x5400), as distributed by matplotlib basemap-data 2.0.0. Basemap documentation credits https://www.shadedrelief.com/. Package metadata declares LGPL-3.0-or-later; accompanying license texts retained. Derived raster tiles by tools/build-tno-relief.py; Web Mercator projection, monochrome contrast adjustment and mild sharpening, land-mask compositing. Display only; not elevation data. No simulation input.
+
+V104: local contrast and restrained fixed grain on the same shaded relief source. Lakes from Basemap GSHHG intermediate coastline lake polygons, simplified solely for visual display. No simulation use.
+V106: original ETOPO1 (Basemap 5400×2700) grayscale tone remap, no procedural terrain grain, same visual-only coastline mask and Web Mercator atlas. Raster brightness-max 0.43; source geography unchanged. No online high-resolution dataset added.
+
+V108: user-supplied Natural Earth SR_HR v2.0.0, 21600×10800 grayscale raster (WGS84, 1 arc-minute). Public domain. Local display-only derived JPEG tiles. Natural Earth 1:10m Populated Places v5.1.2, public domain, 7295 settlement labels, original NAME_ZH / NE_ID / coordinates retained; independent presentation layer. https://www.naturalearthdata.com/about/terms-of-use/

@@ -1,0 +1,14 @@
+/* Video preview only; original V89 global interface styles unchanged. */
+.v92-video-overlay{z-index:400!important;overscroll-behavior:contain}
+.v91-preview{border:1px solid rgba(255,255,255,.08);border-radius:1rem;margin-bottom:1rem;overflow:hidden;background:rgba(0,0,0,.25)}
+.v91-preview-title{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 10px;font-size:10px;color:#e2e8f0}
+.v91-preview-title>span:last-child{color:#94a3b8;font-variant-numeric:tabular-nums}
+.v91-preview-stage{position:relative;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);min-height:72px}
+.v91-preview-media{display:block;max-width:100%;width:auto;height:auto;max-height:min(30dvh,240px);object-fit:contain}
+.v91-preview-message{position:absolute;inset:auto 0 0;background:rgba(0,0,0,.7);color:#fff;font-size:11px;padding:5px;text-align:center}
+.v91-preview-note{font-size:10px;color:#94a3b8;padding:5px 9px}
+.v91-reset{margin:4px 9px 7px;color:#c7d2fe;font-size:11px}
+
+/* V151: do not composite or backdrop-filter the inactive main map during export. */
+.v151-video-export-active{background:#070e15!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;transition:none!important}
+.v151-video-export-active>.glass-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important}
