@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="app-version" content="V221" />
+    <meta name="app-version" content="V222" />
     <link rel="manifest" href="./manifest.json" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>地缘战略推演沙盘</title>
@@ -90,6 +90,32 @@
 .roster214 .found214 span{flex:1;color:#f7faff;font-weight:600;overflow-wrap:anywhere}
 .roster214 .found214 button{font-size:11px;padding:9px 6px}
 .roster214 .found214 button:last-child{color:var(--accent214)}
+</style><style>.ux-country-editor-shell:not(.ux-country-editor-aligning) .ux-country-editor-panel.compact222{
+ background:#111b2ef2!important;padding:6px!important;gap:5px!important;max-height:min(46dvh,390px)!important;overscroll-behavior:contain
+}
+.ux-country-editor-shell.ux-country-editor-collapsed:not(.ux-country-editor-aligning) .ux-country-editor-panel.compact222{padding:0!important}
+.compact222 .bar222,.compact222 .tabs222,.compact222 .tools222,.compact222 .actions222>.flex{display:flex;align-items:center;gap:4px;flex-wrap:nowrap!important}
+.compact222 .bar222{padding-left:5px;font-size:12px}
+.bar222 b{flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#ffe6ad}
+.bar222 span{color:#ccd9ee;background:#263550;padding:4px 8px;border-radius:7px;white-space:nowrap}
+.compact222 .tabs222 button{min-width:0;flex:1;font-size:12px;padding:7px 0;border-radius:8px;background:#243049;color:#d7e2f5;font-weight:600}
+.tabs222 button i{display:inline-block;width:5px;height:5px;margin:0 0 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+.compact222 .tabs222 button[aria-expanded=true]{background:#524329;color:#ffdc91;box-shadow:inset 0 0 0 1px #b78c44}
+.tabs222 button[aria-expanded=true] i{transform:rotate(225deg);margin-bottom:0}
+.compact222 button:disabled{opacity:.42}
+.compact222 .actions222 button{justify-content:center;font-size:12px;padding:7px 5px}
+.actions222 button:has(span){flex:1}
+.compact222 .body222{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;gap:5px;overflow:auto;overscroll-behavior:contain;border-top:1px solid #ffffff20;padding-top:5px}
+.compact222 .body222>*{flex-shrink:0}
+.compact222 .tools222{flex-wrap:wrap!important}
+.compact222 .tools222 button{min-height:32px;background-color:#2a3850;color:#e2e8f0}
+.compact222 .tools222 button.text-white{background:#965810}
+.compact222 .fold222{width:100%;border-top:1px solid #3a4a60}
+.fold222 summary{cursor:pointer;padding:6px 1px;color:#c5d5ed}
+.compact222 .calibration221{max-height:min(44dvh,390px)!important}
+.compact222 .calibration221>div:first-child{position:sticky;top:0;z-index:1;background:#121c30}
+@media(max-width:370px){.actions222 button:has(span) svg{display:none}.compact222 .tabs222 button{font-size:11px}}
+@media(max-height:480px){.ux-country-editor-shell:not(.ux-country-editor-aligning) .ux-country-editor-panel.compact222{max-height:65dvh!important}}
 </style></head>
   <body>
     <div id="root"></div>
@@ -128,8 +154,8 @@
 <script data-source="roadui.js" src="./roadui.js?v=215"></script>
 <script data-source="export195.js" src="./export195.js?v=220"></script>
 <script data-source="film179.js" src="./film179.js?v=214"></script>
-<script data-source="integration-ui.js" src="./integration-ui.js?v=221"></script>
-<script type="module" data-source="index-v5fix4.js" src="./index-v5fix4.js?v=221"></script>
+<script data-source="integration-ui.js" src="./integration-ui.js?v=222"></script>
+<script type="module" data-source="index-v5fix4.js" src="./index-v5fix4.js?v=222"></script>
   <script type="text/plain" id="embedded-licenses">
 ===== NOTICE.txt =====
 V107: Basemap shadedrelief.jpg 10800×5400 (shadedrelief.com), 1365 512px visual raster tiles. Source-native mild sharpening, dark neutral grayscale; no synthetic terrain. Existing map coastline mask retained. No elevation data or simulation use.
