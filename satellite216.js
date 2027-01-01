@@ -131,10 +131,6 @@ function hud(ctx,W,H,opt){
  const low=portrait&&H/W<=1.51;
  const x=low?pad:W-box-pad-(live?39:0),y=low?H-bh-(live?88:23*unit):portrait?Math.min(H*.18,139*unit):Math.max(12*unit,live?72*unit:pad);
  ctx.save();
- const dateBox=[0,0,Math.min(W*.56,ctx.measureText(stamp).width)+pad*1.5,70*unit+pad];
- const blocks=[dateBox,[x,y,box,bh],[0,H-(live?79:17*unit),W,live?79:17*unit]];
- if(live)blocks.push([W-49,0,49,110]);
- w.__NUM217__.draw(ctx,W,H,opt,blocks);
  ctx.restore();
  ctx.fillStyle='rgba(6,14,35,.61)';ctx.fillRect(x,y,box,bh);
  ctx.strokeStyle='rgba(218,231,254,.42)';ctx.lineWidth=Math.max(.65,scale);ctx.strokeRect(x,y,box,bh);
@@ -166,13 +162,13 @@ function mount(canvas){
   handle=0;
   const state=store.getState(),red=sync.shownTeam(state,'red'),blue=sync.shownTeam(state,'blue');
   if(state.mapInstance!==map){
-   map?.off('move',schedule);map=state.mapInstance;map?.on('move',schedule);
+   map=state.mapInstance;
   }
   if(!map||state.isRecordingVideo)return;
   const opts={live:true,date:sync.shownDate(),redLoss:loss(red),blueLoss:loss(blue)};
   const W=canvas.clientWidth,H=canvas.parentElement.clientHeight,dpr=Math.min(2.5,w.devicePixelRatio||1);
   if(!W||!H)return;
-  const stamp=[W,H,dpr,w.__NUM217__.camera(map),sync.shownFrame(map)?.index192,red.activeTroops,blue.activeTroops,opts.date,opts.redLoss,opts.blueLoss,red.iso3,blue.iso3].join('|');
+  const stamp=[W,H,dpr,opts.date,opts.redLoss,opts.blueLoss,red.iso3,blue.iso3].join('|');
   if(key===stamp)return;
   key=stamp;
   const h=H;
@@ -188,7 +184,7 @@ function mount(canvas){
  const watch=new ResizeObserver(refresh);watch.observe(canvas.parentElement);
  const a=store.subscribe(schedule),b=sync.subscribeDate(schedule);
  w.addEventListener('bfsim-flag-ready',refresh);draw();
- return ()=>{map?.off('move',schedule);watch.disconnect();a();b();cancelAnimationFrame(handle);w.removeEventListener('bfsim-flag-ready',refresh);};
+ return ()=>{watch.disconnect();a();b();cancelAnimationFrame(handle);w.removeEventListener('bfsim-flag-ready',refresh);};
 }
 w.__SAT216__={register,raster,homes,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
 })(window);
