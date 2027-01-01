@@ -82,8 +82,6 @@ function base(offline,countries){
   {id:'sat-shade',type:'raster',source:'sat-shade',paint:{'raster-opacity':.25,'raster-fade-duration':0}},
   land,{id:'sat-photo',type:'raster',source:'sat-photo',paint:{...raster}},
   coast];
- if(s.sources['tno-countries'])s.layers.push({id:'sat-borders',type:'line',source:'tno-countries',
-   paint:{'line-color':'#ffffff','line-opacity':.52,'line-width':.58}});
  return s;
 }
 const key219='bfsim-satellite-trail',pulses=new WeakMap();
@@ -99,16 +97,35 @@ function toggle(on){
   pulse(m);
  }
 }
-function pulse(map){
- const id='newly-captured-fill';
+// Keep timing independent of the palette and of the satellite on/off switch.
+const classic={offline:false,baidu:false};
+for(const id of Object.keys(classic))try{classic[id]=w.localStorage.getItem('bfsim-short-'+id)==='on'}catch{}
+function short(style){return style==='satellite'||classic[style]===true;}
+function setShort(style,on){
+ if(!Object.hasOwn(classic,style))return;
+ classic[style]=!!on;
+ try{w.localStorage.setItem('bfsim-short-'+style,on?'on':'off')}catch{}
+ const s=w.__SIM_STORE__?.getState();
+ if(s?.mapStyle!==style||!s.mapInstance)return;
+ pulse(s.mapInstance,style);s.mapInstance.triggerRepaint();
+}
+function pulse(map,style='satellite'){
  clearTimeout(pulses.get(map));
- if(!map.getLayer('sat-borders')||!map.getLayer(id)||w.__VIDEO_VERSION__?.isBusy())return;
- map.setPaintProperty(id,'fill-opacity-transition',{duration:0,delay:0});
- map.setPaintProperty(id,'fill-opacity',enabled?.44:0);
- if(enabled)pulses.set(map,setTimeout(()=>{
-  if(!map.getLayer('sat-borders')||!map.getLayer(id)||w.__VIDEO_VERSION__?.isBusy())return;
-  map.setPaintProperty(id,'fill-opacity-transition',{duration:135,delay:0});
-  map.setPaintProperty(id,'fill-opacity',0);
+ const sat=style==='satellite',layer=map.getLayer('newly-captured-fill'),src=map.getSource('newly-captured-territory');
+ if(!layer||w.__VIDEO_VERSION__?.isBusy()||sat&&!map.getLayer('sat-photo'))return;
+ const props=[['newly-captured-fill','fill-opacity',sat?(enabled?.44:0):.94]];
+ if(!sat&&map.getLayer('newly-captured-outline'))props.push(['newly-captured-outline','line-opacity',.72]);
+ function paint(fade){
+  for(const [id,k,value] of props){
+   map.setPaintProperty(id,k+'-transition',{duration:fade?135:0,delay:0});
+   map.setPaintProperty(id,k,fade?0:value);
+  }
+ }
+ paint(false);
+ if(short(style)&&(!sat||enabled))pulses.set(map,setTimeout(()=>{
+  if(!map.getLayer('newly-captured-fill')||map.getSource('newly-captured-territory')!==src||w.__VIDEO_VERSION__?.isBusy()||
+     w.__SIM_STORE__?.getState()?.mapStyle!==style)return;
+  paint(true);
  },115));
 }
 function apply(map,p){
@@ -123,7 +140,6 @@ function apply(map,p){
   map.setLayoutProperty('newly-captured-fill','visibility',enabled?'visible':'none');
   set('newly-captured-fill',{'fill-color':'#ffffff','fill-antialias':true});
  }
- if(map.getLayer('sat-borders'))map.moveLayer('sat-borders',map.getLayer('newly-captured-fill')?'newly-captured-fill':undefined);
  for(const id of ['newly-captured-outline','frontline-glow','units-layer']){
   if(map.getLayer(id))map.setLayoutProperty(id,'visibility','none');
  }
@@ -216,5 +232,5 @@ function mount(canvas){
  w.addEventListener('bfsim-flag-ready',refresh);draw();
  return ()=>{watch.disconnect();a();b();cancelAnimationFrame(handle);w.removeEventListener('bfsim-flag-ready',refresh);};
 }
-w.__SAT216__={trail:()=>enabled,toggle,pulse,register,raster,homes,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
+w.__SAT216__={short,setShort,trail:()=>enabled,toggle,pulse,register,raster,homes,base,apply,hud,mount,loss,palette,homeAlpha,captureAlpha,capitalZoom};
 })(window);

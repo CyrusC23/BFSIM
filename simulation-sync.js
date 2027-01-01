@@ -51,7 +51,8 @@ function rendered(map){if(root.__VIDEO_VERSION__?.isBusy?.()){uncover(map);retur
  if(!root.__LIVE194__.ready(map)||!(live194&&map.isMoving?.())&&!sourcesReady(map,styleOf(state))){p.readyPass=false;if(map.isMoving?.()){uncover(map);}return false;}pending.delete(map);
  const prev=acked.get(map),cover=covers.get(map);
  state.paint194=performance.now();acked.set(map,state);
- if(state.mapStyle==='satellite'&&(prev?.mapStyle!=='satellite'||prev?.index192!==state.index192||prev?.tick!==state.tick))root.__SAT216__.pulse(map);
+ if(root.__SAT216__.short(state.mapStyle)&&!root.__LIVE194__.active(map)&&
+   (prev?.mapStyle!==state.mapStyle||prev?.index192!==state.index192||prev?.tick!==state.tick))root.__SAT216__.pulse(map,state.mapStyle);
  let showing=false;
  try{if(state.status!=='running'&&root.__SIM_STORE__.getState().replayIndex!=null)showing=root.__MOTION192__?.between(map,cover,prev,state);}catch{root.__MOTION192__?.cancel(map);}
  if(!showing)uncover(map);

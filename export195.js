@@ -318,8 +318,8 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
  }
  // Use the original map palette. Keep reveal time independent of trail
  // intensity so the front moves continuously under a solid white highlight.
- const short=style==='satellite',lit=!short||w.__SAT216__.trail();
- const baseTint=short?.44:style==='tno'?.64:style==='tfr'?.72:.94;
+ const sat=style==='satellite',short=w.__SAT216__.short(style),lit=!sat||w.__SAT216__.trail();
+ const baseTint=sat?.44:style==='tno'?.64:style==='tfr'?.72:.94;
  const dark208=style==='tno'||style==='tfr';
  let full208=75;
  if(dark208){
@@ -380,7 +380,7 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
     sample.push(u,z,time);
     if(time<0)early++;else if(time>0)late++;
    }
-   const item={x,y,r2:extent*extent,sample,d2,red:team==="red",glow:lit&&moved?(phase?(short?.24:.40):baseTint):0,
+   const item={x,y,r2:extent*extent,sample,d2,red:team==="red",glow:lit&&moved?(phase?(sat?.24:.40):baseTint):0,
     seed:moved&&!early&&late===sample.length/3-1};
    const x0=Math.max(0,Math.floor((x-extent)/size)),x1=Math.min(cols-1,Math.floor((x+extent)/size));
    const y0=Math.max(0,Math.floor((y-extent)/size)),y1=Math.min(Math.ceil(H/size)-1,Math.floor((y+extent)/size));

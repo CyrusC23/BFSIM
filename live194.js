@@ -91,7 +91,20 @@ function create(map){
   const v=map.getCenter(),z=map.getZoom(),stamp=[v.lng,v.lat,z,JSON.stringify(map.getPadding?.()),map.getPitch(),map.getBearing(),W,H,canvas.clientWidth,canvas.clientHeight].join('/');
   const colors=['red','blue'].map(s=>map.getPaintProperty(s+'-captured-fill','fill-color'));
   const outline=!w.__TNO_MAP__?.prefs?.get?.()?.cleanLines;
-  const style=colors.join('/')+outline;
+  // The fast canvas hides the vector change layer. Only re-upload during
+  // the brief release, with no extra work on the ordinary setting.
+  let flash=1;
+  const brief=w.__SAT216__.short(j.theme);
+  if(brief&&data.flashData?.features?.length){
+   const now=performance.now();
+   if(j.flashTick!==j.requested){j.flashTick=j.requested;j.flashAt=now;}
+   const elapsed=now-j.flashAt;
+   flash=Math.min(1,Math.max(0,(250-elapsed)/135));
+   if(flash>0&&!j.timer)j.timer=setTimeout(()=>{
+    j.timer=null;if(maps.get(map)===j)map.triggerRepaint();
+   },elapsed<115?Math.max(16,115-elapsed):28);
+  }else j.flashTick=null;
+  const style=colors.join('/')+outline+'/'+flash;
   const dirty=stamp!==j.stamp||style!==j.style||j.shown!==data;
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
   if(dirty){
@@ -102,8 +115,8 @@ function create(map){
    for(const d of [data.redCapturedData,data.blueCapturedData,data.flashData]){
     const n=i++,p=path(d,stamp);if(!p)continue;
     ctx.fillStyle=ctx.strokeStyle=n===2?'#fefefe':colors[n];
-    ctx.globalAlpha=n===2?.94:1;ctx.fill(p,'evenodd');
-    if(n===2||outline){ctx.lineWidth=n===2?.5:Math.min(1.28,Math.max(.64,.86+(z-6)*.078));ctx.globalAlpha=n===2?.63:1;ctx.stroke(p);}
+    ctx.globalAlpha=n===2?.94*flash:1;ctx.fill(p,'evenodd');
+    if(n===2||outline){ctx.lineWidth=n===2?.5:Math.min(1.28,Math.max(.64,.86+(z-6)*.078));ctx.globalAlpha=n===2?.63*flash:1;ctx.stroke(p);}
    }
    const flip=gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL),pre=gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
@@ -129,7 +142,7 @@ function create(map){
  j.layer={type:'custom',id:key,renderingMode:'2d',
   onAdd(m,gl){try{init(gl);}catch(e){fail(e);}},
   render(gl){if(!map.__noLive194)try{if(!gl.isProgram(program))init(gl);draw(gl);}catch(e){fail(e);}},
-  onRemove(m,gl){if(program)gl.deleteProgram(program);if(tex)gl.deleteTexture(tex);if(vao)gl.deleteVertexArray(vao);c.width=c.height=1;j.data=j.shown=null;}
+  onRemove(m,gl){clearTimeout(j.timer);if(program)gl.deleteProgram(program);if(tex)gl.deleteTexture(tex);if(vao)gl.deleteVertexArray(vao);c.width=c.height=1;j.data=j.shown=null;}
  };
  return j;
 }
@@ -143,7 +156,7 @@ function update(map,s,geo){
    map.addLayer(j.layer,before);hide(map,j);
    if(!map.getLayer(key)||map.__noLive194)throw Error('layer');
   }
-  j.requested=s.tick;
+  j.requested=s.tick;j.theme=s.mapStyle;
   const old=j.shown;
   j.reused=!!old&&s.status==='running'&&j.tick===s.tick-1&&
    old.redData===geo.redData&&old.blueData===geo.blueData&&old.redCapturedData===geo.redCapturedData&&
