@@ -1,10 +1,37 @@
-// Manual map captions. History stores ordinary turns, not renderer frames.
+// Manual and estimated map captions. History stores ordinary turns, not renderer frames.
 // Each track is ordered by simulation tick and travels in map coordinates.
 (function(w){
 'use strict';
 const doc=document, sides=['red','blue'], clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const wrap=d=>d-360*Math.round(d/360);
-const empty=()=>({enabled:false,red:[],blue:[]});
+const empty=()=>({enabled:false,red:[],blue:[],groups224:[],auto224:null});
+// The first manual group still uses the original fields for older saves.
+function groups(cfg){
+ return cfg.auto224?.length?cfg.auto224:[{red:cfg.red||[],blue:cfg.blue||[]},...(cfg.groups224||[])];
+}
+function editable(list){
+ return {...list[0],groups224:list.slice(1),auto224:null,pose224:null};
+}
+function pose224(m,W,H){
+ const c=m.getCanvas(),p=m.getCenter();
+ return [Math.round(1000*W/H),c.clientWidth,c.clientHeight,p.lng,p.lat,m.getZoom(),m.getBearing(),m.getPitch(),state().mapStyle,state().history.length].join('/');
+}
+function amounts(list,side,t,total){
+ const rows=[];
+ for(let i=0;i<list.length;i++){
+  const p=sample(list[i][side],t);
+  if(p&&Number.isFinite(p.lng+p.lat+p.size+p.angle))rows.push({p,i});
+ }
+ // Largest remainder rounding preserves the team total even during interpolation.
+ const sum=rows.reduce((s,r)=>s+(r.p.weight||1),0);
+ let left=total;
+ for(const r of rows){
+  const v=total*(r.p.weight||1)/sum;
+  r.n=Math.floor(v);r.rem=v-r.n;left-=r.n;
+ }
+ if(left>0)for(const r of rows.slice().sort((a,b)=>b.rem-a.rem)){if(left--<=0)break;r.n++}
+ return rows;
+}
 let tween=null,store,layer,map,watch,ui,selection='red',raf,preview,drag;
 const state=()=>store.getState(), config=()=>state().captions219||empty();
 const now=()=>state().replayIndex??Math.max(0,state().history.length-1);
@@ -15,9 +42,10 @@ function sample(keys,t){
  let lo=0,hi=keys.length;
  while(lo+1<hi){const mid=(lo+hi)>>1;if(keys[mid].t<=t)lo=mid;else hi=mid;}
  const a=keys[lo],b=keys[hi];
- if(!b||t===a.t)return a;
+ if(a.hidden)return null;
+ if(!b||t===a.t||b.hidden)return a;
  const v=clamp((t-a.t)/(b.t-a.t),0,1);
- return {t,lng:a.lng+wrap(b.lng-a.lng)*v,lat:a.lat+(b.lat-a.lat)*v,
+ return {t,weight:(a.weight||1)+((b.weight||1)-(a.weight||1))*v,lng:a.lng+wrap(b.lng-a.lng)*v,lat:a.lat+(b.lat-a.lat)*v,
   size:a.size+(b.size-a.size)*v,angle:wrap(a.angle+wrap(b.angle-a.angle)*v)};
 }
 function movieTime(f,s){
@@ -35,13 +63,14 @@ function draw(ctx,W,H,f=null,live=false){
  const shown=live&&s.status==='running'?w.__SIM_RENDER_SYNC__?.shownFrame(m):null;
  let t=f?movieTime(f,s):shown?.tick??time();
  const center=m.getCenter().lng;
- if(live&&tween&&t===tween.to&&(!ui||preview)){
-  const v=clamp((performance.now()-tween.start)/157,0,1);
-  if(v<1){t=tween.from+(tween.to-tween.from)*v;schedule()}else tween=null;
+ if((live||editing&&preview)&&tween&&t===tween.to&&(!ui||preview)){
+  const v=clamp((performance.now()-tween.start)/(preview?300:157),0,1);
+  if(v<1){t=tween.from+(tween.to-tween.from)*v;if(editing)m.triggerRepaint();else schedule()}else tween=null;
  }
+ const list=groups(cfg);
  for(const side of sides){
-  const p=sample(cfg[side],t),n=Math.round(f?.[side+'ActiveTroops']??shown?.[side]?.activeTroops??s[side]?.activeTroops??0);
-  if(!p||!Number.isFinite(p.lng+p.lat+p.size+p.angle))continue;
+  const total=Math.max(0,Math.round(f?.[side+'ActiveTroops']??shown?.[side]?.activeTroops??s[side]?.activeTroops??0));
+  for(const {p,i,n} of amounts(list,side,t,total)){
   const pt=m.project([center+wrap(p.lng-center),p.lat]);
   const x=(W-k*c.width)/2+pt.x*sx,y=(H-k*c.height)/2+pt.y*sy;
   const h=Math.min(W,H)*.067*p.size/100,angle=p.angle*Math.PI/180;
@@ -53,14 +82,15 @@ function draw(ctx,W,H,f=null,live=false){
   const label=String(Math.max(0,n));ctx.strokeText(label,0,0);ctx.fillText(label,0,0);
   if(editing&&!preview){
    const width=ctx.measureText(label).width+14,height=h*1.35;
-   ui.hits.push({side,x,y,width,height,angle});
-   if(side===selection){
+   ui.hits.push({side,group:i,x,y,width,height,angle});
+   if(side===selection&&i===ui.group){
     ctx.shadowColor='transparent';ctx.lineWidth=2.5;ctx.setLineDash([9,6]);
     ctx.strokeStyle=side==='red'?'#ffa79c':'#7ee7ff';
     ctx.strokeRect(-width/2,-height/2,width,height);
    }
   }
   ctx.restore();
+  }
  }
 }
 function schedule(){if(!raf)raf=requestAnimationFrame(paint);}
@@ -107,9 +137,28 @@ function bind(api){
 const $=id=>ui.dialog.querySelector('[data-k="'+id+'"]');
 function refresh(){
  if(!ui)return;
- const cfg=config(),keys=cfg[selection],t=time(),p=sample(keys,t),on=cfg.enabled;
+ const cfg=config(),rows=groups(cfg);
+ ui.group=clamp(ui.group,0,rows.length-1);
+ const keys=rows[ui.group][selection],t=time(),p=sample(keys,t),on=cfg.enabled;
+ ui.mode.value=cfg.auto224?'auto':'manual';
+ const info=ui.panel.querySelector('.captionNote224');
+ info.hidden=!on;
+ const message=cfg.auto224?'自动按当前取景推算 · 全屏编辑后转为手动':rows.length>1?'同方数字按组分配，合计为当前兵力':'全屏编辑中可自动推算并微调';
+ if(info.textContent!==message)info.textContent=message;
+ const picker=$('group');
+ if(picker.options.length!==rows.length)picker.replaceChildren(...rows.map((_,i)=>new Option('第 '+(i+1)+' 组',i)));
+ picker.value=String(ui.group);
+ for(let i=0;i<rows.length;i++){
+  const present=sides.some(side=>sample(rows[i][side],t));
+  const text='第 '+(i+1)+' 组'+(present?' ·':'');
+  if(picker.options[i].text!==text)picker.options[i].text=text;
+ }
+ for(const id of ['group','add','solve'])$(id).disabled=!!preview;
+ $('drop').disabled=!!preview||rows.length<2;
+ $('solve').title='推算所有回合的数字关键帧，可撤销';
  ui.enable.checked=on;
- ui.count.textContent=(cfg.red.length+cfg.blue.length)+' 个关键帧';
+ ui.count.textContent=rows.length+' 组';
+ ui.count.title='同一方人数按各条可见战线分配，合计为当前参战人数';
  $('undo').disabled=!ui.undo.length;
  $('redo').disabled=!ui.redo.length;
  ui.map.triggerRepaint();
@@ -128,7 +177,7 @@ function refresh(){
  $('remove').disabled=!exact||!!preview;
  $('hint').textContent=preview?'预览中 · 暂停后可编辑':p?'拖数字移位 · 拖空白移画布 · 双指缩放':'点画面放置'+(selection==='red'?'红':'蓝')+'方数字 · 双指缩放画布';
  const list=$('keys');
- const tag=selection+keys.map(k=>k.t).join('/');
+ const tag=ui.group+selection+keys.map(k=>(k.hidden?'h':'')+k.t).join('/');
  if(list.dataset.tag===tag){
   for(const el of list.children)el.classList.toggle('picked',+el.dataset.tick===t);
   schedule();return;
@@ -139,7 +188,7 @@ function refresh(){
   let lo=0,hi=history.length;
   while(lo<hi){const mid=(lo+hi)>>1;if(history[mid].tick<key.t)lo=mid+1;else hi=mid;}
   const i=lo;if(history[i]?.tick!==key.t)continue;
-  const el=doc.createElement('button');el.dataset.tick=key.t;el.textContent='◆ '+(i+1);el.className=t===key.t?'picked':'';
+  const el=doc.createElement('button');el.dataset.tick=key.t;el.textContent=(key.hidden?'◇ ':'◆ ')+(i+1);el.className=t===key.t?'picked':'';
   el.onclick=()=>seek(i);list.append(el);if(key.t===t)list.scrollLeft=el.offsetLeft-list.offsetLeft-list.clientWidth/2;
  }
  schedule();
@@ -154,12 +203,13 @@ function change(patch){
 }
 function put(patch,remove=false){
  if(!ui?.dialog.open||!config().enabled||preview)return;
- const t=time(),keys=config()[selection],p=sample(keys,t),list=keys.filter(k=>k.t!==t);
+ const t=time(),rows=groups(config()).slice(),keys=rows[ui.group][selection],p=sample(keys,t),list=keys.filter(k=>k.t!==t);
  if(!remove){
   const v={size:100,angle:0,...p,...patch,t};if(!Number.isFinite(v.lng+v.lat))return;
   list.push(v);list.sort((a,b)=>a.t-b.t);
  }
- change({[selection]:list});
+ rows[ui.group]={...rows[ui.group],[selection]:list};
+ change(editable(rows));
 }
 function stop(){clearTimeout(preview);preview=null;}
 function seek(i,playing=false){
@@ -231,12 +281,12 @@ function down(e){
  ui.pointers.set(e.pointerId,e);ui.grouped=false;
  if(ui.pointers.size===2){drag=null;ui.pinch=pair();return}
  const [x,y]=cursor(e),pad=16*ui.canvas.width/ui.canvas.getBoundingClientRect().width;
- const hit=!preview&&ui.hits.slice().sort((a,b)=>(b.side===selection)-(a.side===selection)).find(h=>{
+ const hit=!preview&&ui.hits.slice().sort((a,b)=>(b.group===ui.group)-(a.group===ui.group)||(b.side===selection)-(a.side===selection)).find(h=>{
   const dx=x-h.x,dy=y-h.y,c=Math.cos(h.angle),s=Math.sin(h.angle);
   return Math.abs(c*dx+s*dy)<Math.max(pad,h.width/2)&&Math.abs(c*dy-s*dx)<Math.max(pad,h.height/2);
  });
  drag={id:e.pointerId,left:e.clientX,top:e.clientY,x:ui.x,y:ui.y,hit,ox:hit?x-hit.x:0,oy:hit?y-hit.y:0,pan:!!preview};
- if(hit){selection=hit.side;refresh()}
+ if(hit){ui.group=hit.group;selection=hit.side;refresh()}
 }
 function move(e){
  if(!ui.pointers.has(e.pointerId))return;
@@ -261,7 +311,7 @@ function release(e){
 }
 function mount(parent,canvas,m){
  const panel=doc.createElement('section'),dialog=doc.createElement('dialog');
- panel.id='editor219';panel.innerHTML=`<label><input type="checkbox">前线数字</label><small></small><button type="button">全屏编辑</button>`;
+ panel.id='editor219';panel.innerHTML=`<label><input type="checkbox">前线数字</label><select aria-label="前线数字模式"><option value="manual">手动</option><option value="auto">自动</option></select><small></small><button type="button">全屏编辑</button><span class="captionNote224" hidden></span>`;
  dialog.id='studio221';dialog.setAttribute('aria-label','前线数字关键帧');
  const field=(name,title,min,max,unit)=>`<div class="adjust"><span>${title}</span>
  <button aria-label="减小${title}">−</button><input aria-label="${title}" min="${min}" max="${max}" type="number" step="1" data-k="${name}"><i>${unit}</i><button aria-label="增加${title}">＋</button></div>`;
@@ -271,21 +321,88 @@ function mount(parent,canvas,m){
  <div class="viewer"><div data-k="stage"><canvas></canvas></div>
  <div class="tools"><button data-k="out" aria-label="缩小画布">−</button><button data-k="fit" title="适应画面">100%</button><button data-k="in" aria-label="放大画布">＋</button></div></div>
  <footer>
+ <div class="row groups224"><select data-k="group" aria-label="数字组"></select>
+ <button data-k="add" aria-label="新增一组" title="新增一组">＋ 新组</button><button data-k="drop" aria-label="删除本组">删组</button>
+ <button data-k="solve">自动推算</button></div>
  <div class="row"><button data-k="red">红方</button><button data-k="blue">蓝方</button>
  <span data-k="date"></span><button data-k="play">预览</button></div>
  <div class="row"><button data-k="first" aria-label="起点">|‹</button><button data-k="prev" aria-label="上一回合">‹</button><input data-k="track" type="range" aria-label="回合" min="0" step="1"><button data-k="next" aria-label="下一回合">›</button></div>
  <div class="row"><button data-k="key">＋ 关键帧</button><div data-k="keys"></div><button data-k="remove">删除</button></div>
  <div class="params">${field('size','大小',30,240,'%')}${field('angle','旋转',-180,180,'°')}</div>
  <small data-k="hint"></small></footer>`;
- ui={dialog,panel,source:canvas,canvas:dialog.querySelector('canvas'),map:m,hits:[],undo:[],redo:[],pointers:new Map(),
+ ui={group:0,mode:panel.querySelector('select'),dialog,panel,source:canvas,canvas:dialog.querySelector('canvas'),map:m,hits:[],undo:[],redo:[],pointers:new Map(),
   enable:panel.querySelector('input'),count:panel.querySelector('small')};
  selection='red';parent.append(panel);doc.body.append(dialog);
  const stage=ui.stage=$('stage'),entry=panel.querySelector('button');
+ // Use a cancellable modal so export cannot start with a partial track set.
+ const busy=doc.createElement('dialog');
+ busy.id='working224';busy.innerHTML='<strong>推算前线数字</strong><p role="status"></p><button type="button">取消</button>';
+ doc.body.append(busy);
+ const jobUI=ui;
+ let job=0,checkTimer=0,lastAttempt='';
+ function cancelJob(){
+  job++;if(busy.open)busy.close();
+  if(ui===jobUI)refresh();
+ }
+ busy.oncancel=e=>{e.preventDefault();cancelJob()};
+ busy.querySelector('button').onclick=cancelJob;
+ function stamp(){return pose224(m,canvas.width,canvas.height)}
+ async function calculate(manual){
+  if(busy.open||ui!==jobUI)return;
+  stop();endHold();ui.grouped=false;
+  const ticket=++job,valid=()=>job===ticket&&ui===jobUI;
+  const label=busy.querySelector('p'),button=busy.querySelector('button');
+  label.textContent='正在识别接触线…';button.textContent='取消';
+  busy.showModal();lastAttempt=stamp();
+  try{
+   await new Promise(r=>setTimeout(r,25));
+   if(!valid())return;
+   const found=await w.__CAPTION224__.solve(state(),m,canvas.width,canvas.height,
+    (i,n)=>{if(valid())label.textContent='正在计算位置 · '+i+' / '+n},()=>!valid());
+   if(!valid()||!found)return;
+   if(stamp()!==lastAttempt)throw Error('取景已变化，请重新推算');
+   busy.close();ui.group=Math.max(0,found.findIndex(g=>sides.some(k=>sample(g[k],time()))));
+   if(manual){
+    change({...editable(found),enabled:true});
+    $('hint').textContent='已生成 '+found.length+' 组 · 可以调整或撤销';
+   }else{
+    store.setState({captions219:{...config(),enabled:true,auto224:found,pose224:lastAttempt}});
+    refresh();
+   }
+  }catch(error){
+   if(!valid())return;
+   label.textContent=error.message||'无法推算，请调整取景。';
+   button.textContent='返回';
+   ui.mode.value=config().auto224?'auto':'manual';
+  }
+ }
+ function checkAuto(){
+  clearTimeout(checkTimer);
+  if(ui!==jobUI||dialog.open||busy.open||!config().enabled||!config().auto224)return;
+  const key=stamp();
+  if(config().pose224!==key&&lastAttempt!==key)checkTimer=setTimeout(()=>calculate(false),180);
+ }
+ const checkView=new ResizeObserver(checkAuto);
+ checkView.observe(canvas);m.on('moveend',checkAuto);
+ ui.mode.onchange=()=>{
+  if(ui.mode.value==='auto')calculate(false);
+  else{lastAttempt='';store.setState({captions219:{...config(),auto224:null,pose224:null}});refresh()}
+ };
+ $('solve').onclick=()=>calculate(true);
+ $('group').onchange=e=>{ui.group=+e.target.value;refresh()};
+ $('add').onclick=()=>{
+  const rows=groups(config()).slice();ui.group=rows.length;
+  rows.push({red:[],blue:[]});change(editable(rows));
+ };
+ $('drop').onclick=()=>{
+  const rows=groups(config()).slice();if(rows.length<=1)return;
+  rows.splice(ui.group,1);ui.group=Math.max(0,ui.group-1);change(editable(rows));
+ };
  const resize=new ResizeObserver(()=>{if(dialog.open)layout()});
  resize.observe(stage);
  function open(){
   if(dialog.open)return;
-  ui.backup=config();ui.index=now();ui.undo=[];ui.redo=[];ui.hits=[];
+  clearTimeout(checkTimer);ui.backup=config();ui.index=now();ui.undo=[];ui.redo=[];ui.hits=[];
   dialog.showModal();fit();mirror(canvas);
   if(!config().enabled)store.setState({captions219:{...config(),enabled:true}});
   refresh();
@@ -304,10 +421,10 @@ function mount(parent,canvas,m){
   stop();drag=null;ui.pointers.clear();ui.grouped=false;ui.adjusting=false;
   dialog.close();
   if(cancel){store.setState({captions219:ui.backup});seek(ui.index)}
-  refresh();ui.backup=null;
+  refresh();ui.backup=null;checkAuto();
  }
  entry.onclick=open;
- ui.enable.onchange=e=>{store.setState({captions219:{...config(),enabled:e.target.checked}});refresh()};
+ ui.enable.onchange=e=>{store.setState({captions219:{...config(),enabled:e.target.checked}});refresh();checkAuto()};
  dialog.oncancel=e=>{e.preventDefault();close(true)};
  dialog.onkeydown=e=>e.stopPropagation();
  $('done').onclick=()=>close(false);$('cancel').onclick=()=>close(true);
@@ -385,14 +502,23 @@ function mount(parent,canvas,m){
  $('play').onclick=play;
  for(const [k,fn] of Object.entries({pointerdown:down,pointermove:move,pointerup:release,pointercancel:release,lostpointercapture:release}))stage.addEventListener(k,fn);
  refresh();
- return ()=>{endHold();w.removeEventListener('blur',endHold);doc.removeEventListener('visibilitychange',endHold);
+ return ()=>{job++;clearTimeout(checkTimer);checkView.disconnect();m.off('moveend',checkAuto);busy.remove();endHold();w.removeEventListener('blur',endHold);doc.removeEventListener('visibilitychange',endHold);
   stop();cancelAnimationFrame(scrub);drag=null;resize.disconnect();dialog.remove();panel.remove();ui=null};
 }
 const css=doc.createElement('style');
 css.textContent=`
+#working224{border-radius:16px;max-width:min(78vw,330px);padding:20px;border:1px solid #44546f;background:#10182a;color:#eef4ff;box-shadow:0 15px 60px #0006;font:14px system-ui;text-align:center;margin:auto}
+#working224::backdrop{background:#060912a8}
+#working224 p{margin:12px 0;color:#c6d6ea}#working224 button{border:none;padding:8px 23px;background:#314c90;border-radius:9px;color:white}
+#editor219 select,#studio221 select{font:inherit;padding:7px;background:#243451;border-radius:9px;color:white;border:1px solid #4a6282;min-height:34px;max-width:34%}
+#studio221 .groups224 select{flex:1;min-width:0}
+#studio221 [data-k=solve]{background:#21565c;color:#c8fff1}
+#studio221 [data-k=drop]{color:#f7b1ad}
+@media(max-width:360px){#editor219 small{display:none}}
 #editor219,#studio221{color:#f1f5ff;background:#10182a;font:600 13px/1.35 system-ui;font-variant-numeric:tabular-nums;color-scheme:dark}
 #editor219,#editor219 label,#studio221 header,#studio221 .row,#studio221 [data-k=keys],#studio221 .tools,#studio221 .adjust{display:flex;align-items:center;gap:6px}
-#editor219{padding:9px 12px;border-top:1px solid #ffffff12;justify-content:space-between}
+#editor219 .captionNote224{width:100%;font-weight:400;font-size:11px;color:#b8c7e5}
+#editor219{flex-wrap:wrap;padding:9px 12px;border-top:1px solid #ffffff12;justify-content:space-between}
 #editor219 input{width:18px;height:18px;accent-color:#8da7ff}
 #editor219 button,#studio221 button{font:inherit;padding:7px 10px;min-width:34px;min-height:34px;color:#dfe8ff;background:#ffffff10;border:1px solid #ffffff14;white-space:nowrap;border-radius:9px;touch-action:manipulation}
 #studio221[open]{position:fixed;inset:0;margin:0;padding:0;max-width:none;max-height:none;width:100%;height:100%;height:100dvh;border:0;border-radius:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
@@ -421,5 +547,5 @@ css.textContent=`
 @media(orientation:landscape) and (max-height:580px){#studio221[open]{grid-template-rows:auto minmax(0,1fr);grid-template-columns:1fr min(46%,385px)}#studio221 header{grid-column:1/-1}#studio221 footer{max-height:100%;padding:5px}#studio221 .params{grid-template-columns:1fr}}
 `;
 doc.head.append(css);
-w.__NUM217__={mount,bind,draw,empty,sample,mirror};
+w.__NUM217__={mount,bind,draw,empty,sample,mirror,amounts,groups};
 })(window);

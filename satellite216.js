@@ -1,7 +1,7 @@
 // BFSIM · satellite view. The basemap never becomes simulation input.
 (function(w){
 'use strict';
-const palette={red:'#af1e1d',blue:'#147ebe',redCaptured:'#a82424',blueCaptured:'#193f91',frontline:'#ffe4bb'};
+const palette={red:'#af1e1d',blue:'#147ebe',redCaptured:'#a82424',blueCaptured:'#3289e1',frontline:'#ffe4bb'};
 const homeAlpha=.61, captureAlpha=.60, capitalZoom=6.25;
 const transparent='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
 function register(lib){

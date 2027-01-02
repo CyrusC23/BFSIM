@@ -321,6 +321,9 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
  const sat=style==='satellite',short=w.__SAT216__.short(style),lit=!sat||w.__SAT216__.trail();
  const baseTint=sat?.44:style==='tno'?.64:style==='tfr'?.72:.94;
  const dark208=style==='tno'||style==='tfr';
+ // TNO control strokes use the current slot's exact B contour, including when
+ // the native renderer bakes those strokes into the map. Reveal on that slot.
+ const syncRim=style==='tno';
  let full208=75;
  if(dark208){
   const red=map.getPaintProperty?.('red-fill','fill-color'),blue=map.getPaintProperty?.('blue-fill','fill-color');
@@ -369,12 +372,12 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
     }
     c[2]=Math.max(1,r);
    }
-   const r=c[2],extent=1.56*r+3;
+   const r=c[2],extent=syncRim?1.96*r+4:1.56*r+3;
    if(x+extent<0||x-extent>=W||y+extent<0||y-extent>=H||r>Math.max(W,H)*4)continue;
    const sample=[x,y,0];
    const d2=1/(r*r*4.53);
    let early=0,late=0;
-   for(const n of w.__SIM_H3_NEIGHBORS__(id)){
+   if(!syncRim)for(const n of w.__SIM_H3_NEIGHBORS__(id)){
     if(n===id||!after[n])continue;
     const [u,z]=center(n),time=changeTime(n,team,moved);
     sample.push(u,z,time);
@@ -423,7 +426,7 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
      if(tile){tile.im.data[q]=b[q];tile.im.data[q+1]=b[q+1];tile.im.data[q+2]=b[q+2];}
      continue;
     }
-    if(tile?.until[p]&&Math.abs(a[q]-b[q])<=8&&Math.abs(a[q+1]-b[q+1])<=8&&Math.abs(a[q+2]-b[q+2])<=8)continue;
+    if(!syncRim&&tile?.until[p]&&Math.abs(a[q]-b[q])<=8&&Math.abs(a[q+1]-b[q+1])<=8&&Math.abs(a[q+2]-b[q+2])<=8)continue;
     if(!tile){
      const im=new ImageData(new Uint8ClampedArray(b),width,height);
      tile={x,y,im,target:b,from:new Uint8ClampedArray(4*count),code:new Uint8Array(count),start:new Float32Array(count),
@@ -449,6 +452,15 @@ function motion196(map,W,H,v,fps,style,frames,baked208=false,raw213=false){
     tile.code[p]=targetCode;
     const from=tile.until[p]?tile.im.data:a;
     tile.from[q]=from[q];tile.from[q+1]=from[q+1];tile.from[q+2]=from[q+2];
+    if(syncRim){
+     const contrast=Math.max(Math.abs(a[q]-b[q]),Math.abs(a[q+1]-b[q+1]),Math.abs(a[q+2]-b[q+2]));
+     const tint=field.glow*tint208(contrast);
+     // No second wipe behind the cyan line. Keep the timed hold and fade.
+     tile.start[p]=now-1;tile.rise[p]=1;tile.tint[p]=tint;
+     tile.until[p]=now+(tint?hold+(phase?0:release):0);
+     if(!tile.until[p]){tile.im.data[q]=b[q];tile.im.data[q+1]=b[q+1];tile.im.data[q+2]=b[q+2];}
+     continue;
+    }
     // A compact radial kernel over neighbour arrival times removes the
     // discontinuity of a per-hex wipe. No point outside the true change is lit.
     let sum=0,weight=0;
