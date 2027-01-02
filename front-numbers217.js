@@ -14,7 +14,7 @@ function editable(list){
 }
 function pose224(m,W,H){
  const c=m.getCanvas(),p=m.getCenter();
- return [Math.round(1000*W/H),c.clientWidth,c.clientHeight,p.lng,p.lat,m.getZoom(),m.getBearing(),m.getPitch(),state().mapStyle,state().history.length].join('/');
+ return [225,Math.round(1000*W/H),c.clientWidth,c.clientHeight,p.lng,p.lat,m.getZoom(),m.getBearing(),m.getPitch(),state().mapStyle,state().history.length].join('/');
 }
 function amounts(list,side,t,total){
  const rows=[];
@@ -32,7 +32,7 @@ function amounts(list,side,t,total){
  if(left>0)for(const r of rows.slice().sort((a,b)=>b.rem-a.rem)){if(left--<=0)break;r.n++}
  return rows;
 }
-let tween=null,store,layer,map,watch,ui,selection='red',raf,preview,drag;
+let tween=null,ending225=null,store,layer,map,watch,ui,selection='red',raf,preview,drag;
 const state=()=>store.getState(), config=()=>state().captions219||empty();
 const now=()=>state().replayIndex??Math.max(0,state().history.length-1);
 const at=i=>state().history[i]?.tick??i;
@@ -45,11 +45,26 @@ function sample(keys,t){
  if(a.hidden)return null;
  if(!b||t===a.t||b.hidden)return a;
  const v=clamp((t-a.t)/(b.t-a.t),0,1);
+ if(a.curve225&&b.curve225){
+  // Monotone Hermite slopes give a continuous velocity without overshooting
+  // the endpoints. Isolated manual tracks retain their original interpolation.
+  const before=keys[lo-1],after=keys[hi+1],span=b.t-a.t;
+  const slope=(u,v)=>u*v>0?2*u*v/(u+v):0;
+  function value(k,cyclic=false){
+   const diff=(p,q)=>cyclic?wrap(q[k]-p[k]):q[k]-p[k];
+   const delta=diff(a,b),d=delta/span;
+   const left=before?.curve225?slope(diff(before,a)/(a.t-before.t),d):d;
+   const right=after?.curve225?slope(d,diff(b,after)/(after.t-b.t)):d;
+   return a[k]+delta*v*v*(3-2*v)+span*v*(1-v)*((1-v)*left-v*right);
+  }
+  return {t,lng:value('lng',true),lat:value('lat'),angle:value('angle',true),size:value('size'),weight:value('weight'),curve225:true};
+ }
  return {t,weight:(a.weight||1)+((b.weight||1)-(a.weight||1))*v,lng:a.lng+wrap(b.lng-a.lng)*v,lat:a.lat+(b.lat-a.lat)*v,
   size:a.size+(b.size-a.size)*v,angle:wrap(a.angle+wrap(b.angle-a.angle)*v)};
 }
-function movieTime(f,s){
- const i=f?.movieDay??f?.originalHistoryIdx;
+function movieTime(f,s,automatic){
+ if(f?.freeze225!=null)return f.freeze225;
+ const i=(automatic?f?.captionDay225:null)??f?.movieDay??f?.originalHistoryIdx;
  if(i==null)return f?.tick??s.tick;
  const j=Math.floor(i),a=s.history[j]?.tick??j;
  return a+(i-j)*((s.history[j+1]?.tick??a)-a);
@@ -61,20 +76,30 @@ function draw(ctx,W,H,f=null,live=false){
  if(!cfg?.enabled||!m)return;
  const c=m.getCanvas(),k=Math.max(W/c.width,H/c.height),sx=k*c.width/c.clientWidth,sy=k*c.height/c.clientHeight;
  const shown=live&&s.status==='running'?w.__SIM_RENDER_SYNC__?.shownFrame(m):null;
- let t=f?movieTime(f,s):shown?.tick??time();
+ let t=f?movieTime(f,s,!!cfg.auto224):shown?.tick??time();
  const center=m.getCenter().lng;
  if((live||editing&&preview)&&tween&&t===tween.to&&(!ui||preview)){
   const v=clamp((performance.now()-tween.start)/(preview?300:157),0,1);
   if(v<1){t=tween.from+(tween.to-tween.from)*v;if(editing)m.triggerRepaint();else schedule()}else tween=null;
  }
+ let opacity=f?.fade225??1,frozen=null;
+ if(!f&&w.__TNO_VIDEO__.isSettlement(s.history[now()])&&(!editing||preview)){
+  opacity=0;
+  if(ending225){
+   const u=clamp((performance.now()-ending225.start)/520,0,1);
+   opacity=1-u*u*(3-2*u);frozen=ending225.base;t=frozen.tick;
+   if(u<1){if(live)schedule();else if(editing)m.triggerRepaint()}
+  }
+ }
+ if(opacity<=0)return;
  const list=groups(cfg);
  for(const side of sides){
-  const total=Math.max(0,Math.round(f?.[side+'ActiveTroops']??shown?.[side]?.activeTroops??s[side]?.activeTroops??0));
+  const total=Math.max(0,Math.round(f?.[side+'225']??frozen?.[side+'ActiveTroops']??f?.[side+'ActiveTroops']??shown?.[side]?.activeTroops??s[side]?.activeTroops??0));
   for(const {p,i,n} of amounts(list,side,t,total)){
   const pt=m.project([center+wrap(p.lng-center),p.lat]);
   const x=(W-k*c.width)/2+pt.x*sx,y=(H-k*c.height)/2+pt.y*sy;
   const h=Math.min(W,H)*.067*p.size/100,angle=p.angle*Math.PI/180;
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  ctx.save();ctx.globalAlpha*=opacity;ctx.translate(x,y);ctx.rotate(angle);
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='italic 900 '+h+'px Arial,sans-serif';
   ctx.lineJoin='round';ctx.lineWidth=h*.04;ctx.fillStyle='white';
   ctx.strokeStyle=side==='red'?'#5a2227':'#143354';ctx.shadowColor='rgba(0,0,0,.86)';
@@ -123,8 +148,13 @@ function paint(){
 function bind(api){
  store=api;
  api.subscribe((s,p)=>{
+  if(s.mapInstance&&s.mapInstance!==p.mapInstance)w.__BOOT225__?.watch(s.mapInstance);
   if(!ui&&!s.captions219?.enabled&&!p.captions219?.enabled&&!layer)return;
   if(s.tick!==p.tick||s.replayIndex!==p.replayIndex||s.captions219!==p.captions219){
+   const prev=p.history?.[p.replayIndex??p.history.length-1],curr=s.history?.[s.replayIndex??s.history.length-1];
+   if(!w.__TNO_VIDEO__.isSettlement(curr)||s.isRecordingVideo)ending225=null;
+   else if(prev&&!w.__TNO_VIDEO__.isSettlement(prev)&&curr.tick>prev.tick)
+    ending225={base:prev,start:performance.now()};
    tween=s.captions219?.enabled&&!s.isRecordingVideo&&(!ui||preview)&&p.replayIndex!=null&&s.replayIndex===p.replayIndex+1&&s.tick>p.tick?
     {from:p.tick,to:s.tick,start:performance.now()}:null;
   }
@@ -143,7 +173,7 @@ function refresh(){
  ui.mode.value=cfg.auto224?'auto':'manual';
  const info=ui.panel.querySelector('.captionNote224');
  info.hidden=!on;
- const message=cfg.auto224?'自动按当前取景推算 · 全屏编辑后转为手动':rows.length>1?'同方数字按组分配，合计为当前兵力':'全屏编辑中可自动推算并微调';
+ const message=cfg.auto224?'沿主战线平滑跟随 · 编辑后转为手动':rows.length>1?'同方数字按组分配，合计为当前兵力':'全屏编辑中可自动推算并微调';
  if(info.textContent!==message)info.textContent=message;
  const picker=$('group');
  if(picker.options.length!==rows.length)picker.replaceChildren(...rows.map((_,i)=>new Option('第 '+(i+1)+' 组',i)));

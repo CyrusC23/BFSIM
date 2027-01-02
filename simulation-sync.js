@@ -32,7 +32,8 @@ function begin(map,state){
  const s=root.__SIM_STORE__?.getState(),old=acked.get(map);
  state.start193=performance.now();
  const step=old&&old.mapStyle===state.mapStyle&&state.index192===old.index192+1;
- const smooth=step&&s?.replayIndex!=null&&state.status!=='running'&&!s?.isEditMode&&state.lastTickCapturedCells?.length;
+ const final225=state.mapStyle==='satellite'&&old?.mapStyle===state.mapStyle&&state.index192>old.index192&&root.__TNO_VIDEO__.homeFrame(s?.history?.[state.index192]);
+ const smooth=final225||step&&s?.replayIndex!=null&&state.status!=='running'&&!s?.isEditMode&&state.lastTickCapturedCells?.length;
  if(smooth||!root.__LIVE194__.usable(map,s)&&state.status!=='setup'&&!same(old,state))freeze(map);else uncover(map);
  pending.set(map,{state,submitted:false});
 }
@@ -54,7 +55,7 @@ function rendered(map){if(root.__VIDEO_VERSION__?.isBusy?.()){uncover(map);retur
  if(root.__SAT216__.short(state.mapStyle)&&!root.__LIVE194__.active(map)&&
    (prev?.mapStyle!==state.mapStyle||prev?.index192!==state.index192||prev?.tick!==state.tick))root.__SAT216__.pulse(map,state.mapStyle);
  let showing=false;
- try{if(state.status!=='running'&&root.__SIM_STORE__.getState().replayIndex!=null)showing=root.__MOTION192__?.between(map,cover,prev,state);}catch{root.__MOTION192__?.cancel(map);}
+ try{if(state.status!=='running'&&(root.__SIM_STORE__.getState().replayIndex!=null||state.status==='finished'&&state.mapStyle==='satellite'))showing=root.__MOTION192__?.between(map,cover,prev,state);}catch{root.__MOTION192__?.cancel(map);}
  if(!showing)uncover(map);
  if(prev?.date193!==state.date193||prev?.tick!==state.tick||prev?.red!==state.red||prev?.blue!==state.blue){
   clock194?.(state.date193);

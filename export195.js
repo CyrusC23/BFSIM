@@ -563,6 +563,7 @@ function contours196(full){
 async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,sequence){
  const s=w.__SIM_STORE__.getState(),saved=pose(map),z=map.getZoom();
  const shared=r==='tno'||r==='tfr';
+ if(r==='satellite'&&V.homeFrame(f))return null;
  if(s.joins212?.some(j=>sequence.some(fr=>fr.tick<j.at)&&sequence.some(fr=>fr.tick>=j.at)))return null;
  if(shared&&!map.__tnoScene?.remainders)return null;
  if(!['offline','baidu','tno','tfr','satellite'].includes(r)||active||map.getPitch()!==0||map.getTerrain?.()||map.isMoving()||!w.Path2D)return null;
@@ -685,6 +686,7 @@ async function scene(map,W,H,r,f,active,build,unite,abort,animate,fps,lastIndex,
  }
  function apply(frame,key){
   if(saved!==pose(map))throw Error('地图视角已改变，请固定画面后重新导出');
+  if(sat&&V.homeFrame(frame))return -1;
   const step=last.originalHistoryIdx!==frame.originalHistoryIdx;
   let labelChange=false;
   if(step){
@@ -800,8 +802,10 @@ function monitor(dst,src,fps){
 // Native renderer for tilted maps and custom layers. Capture a clean pair
 // once, then animate only their differing pixels using the same movie clock.
 function fallback196(map,fps,end,frames,style,raw213=false){
- let motion=null,snapshot=null,entry=null,now=0;
+ let motion=null,snapshot=null,entry=null,now=0,prior=null,begin=0,duration=0;
+ function dropPrior(){if(prior)prior.width=0;prior=null}
  function clear(){
+  dropPrior();
   if(snapshot)snapshot.canvas.width=0;
   motion?.clear();motion=snapshot=entry=null;
  }
@@ -810,6 +814,15 @@ function fallback196(map,fps,end,frames,style,raw213=false){
    entry=null;
    if(!steady||!prev?.cellOwners){clear();return;}
    const W=old.width,H=old.height;
+   if(style==='satellite'&&V.homeFrame(f)){
+    if(!V.homeFrame(prev)){
+     clear();
+     prior=canvas(W,H);
+     prior.getContext('2d').drawImage(old,0,0);
+     begin=index;duration=Math.min(frames.length-index-1,Math.max(1,Math.round(fps*.68)));
+    }
+    return;
+   }
    const ids=(f.videoDelta??(prev.cellOwners===f.cellOwners?[]:Object.keys(f.cellOwners))).filter(id=>{
     const a=prev.cellOwners[id],b=f.cellOwners[id];
     return (a==='red'||a==='blue')&&(b==='red'||b==='blue')&&a!==b
@@ -824,6 +837,8 @@ function fallback196(map,fps,end,frames,style,raw213=false){
   },
   tick(i){
    now=i;
+   // Even a cached map needs new composited pixels until the fade ends.
+   if(prior)return i+1;
    if(entry){
     const {old,ids,f,before}=entry;
     motion.update(snapshot,old.getContext('2d'),ids,before,f.cellOwners,i,end,f);
@@ -831,7 +846,13 @@ function fallback196(map,fps,end,frames,style,raw213=false){
    }
    return motion?.active?i+1:0;
   },
-  draw(ctx){motion?.paint(ctx,now);},
+  draw(ctx){
+   if(prior){
+    if(now>=begin+duration){dropPrior();return}
+    const u=(now-begin+1)/(duration+1);
+    ctx.save();ctx.globalAlpha=1-u*u*(3-2*u);ctx.drawImage(prior,0,0);ctx.restore();
+   }else motion?.paint(ctx,now);
+  },
   clear
  };
 }

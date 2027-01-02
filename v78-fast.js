@@ -173,10 +173,15 @@
     // During replay applyReplayFrame replaces cells on any ownership or city change.
     // Do not rely on object identity in live simulation, which may mutate cells in place.
     const session=window.__VIDEO_VERSION__?.session?.();
+    // A live finish appends several history entries at once. Use the last
+    // legal snapshot for paint only, never rewrite the live cells or replay.
+    const st225=theme==='satellite'&&!exporting&&status==='finished'?window.__SIM_STORE__?.getState():null;
+    const end225=st225&&st225.replayIndex==null?st225.history?.at(-1):null;
+    const legal225=window.__TNO_VIDEO__.homeFrame(end225)?end225.cellOriginalOwners:null;
     const sameBoard=exporting&&old?.exportCells===cells&&old?.theme===theme&&old?.session===session;
     const {redHome,blueHome,redCap,blueCap,redNow,blueNow}=groups195|| (sameBoard?old.groups:{redHome:[],blueHome:[],redCap:[],blueCap:[],redNow:[],blueNow:[]});
     if(!groups195&&!sameBoard)for(const id of window.__GRID178__.keys(cells)){
-      const cell=cells[id],base=cell?.originalOwner||cell?.initialOriginalOwner;
+      const cell=cells[id],base=legal225?.[id]||cell?.originalOwner||cell?.initialOriginalOwner;
       if((theme==='tno'||theme==='tfr')){if(cell?.owner==='red')redNow.push(id);else if(cell?.owner==='blue')blueNow.push(id);}
       if(base==='red'){redHome.push(id);if(cell.owner==='blue')blueCap.push(id);}
       else if(base==='blue'){blueHome.push(id);if(cell.owner==='red')redCap.push(id);}
@@ -190,6 +195,7 @@
     // strictly visual; it does not change ownership, history, or game rules.
     let verified=[];
     try{const state=window.__SIM_STORE__?.getState?.();const video=exporting?window.__TNO_VIDEO__?.verified(cells):null;if(video!==null&&video!==undefined)verified=video;else if(state?.cells===cells&&Array.isArray(state.history)){const idx=state.replayIndex??state.history.length-1,prev=state.history[idx-1],cur=state.history[idx];if(prev?.cellOwners&&cur?.cellOwners&&(state.replayIndex!=null||cur.tick===state.tick)){for(const id of window.__FRONT178__.changes(prev,cur)){const a=prev.cellOwners[id],b=cur.cellOwners[id];if((a==='red'||a==='blue')&&(b==='red'||b==='blue')&&a!==b&&cells[id]?.owner===b)verified.push(id);}}else verified=window.__V98_INTEGRATION__?.trailAudit?.(cells,trail,state)?.verifiedIds??[];}}catch{}
+    if(legal225)verified=[];
     for(const id of verified){const side=cells?.[id]?.owner;if(side==='red')fRed.push(id);else if(side==='blue')fBlue.push(id);}
     const dark208=theme==='tno'||theme==='tfr';
     for(const ids of dark208?[[...new Set([...fRed,...fBlue])]]:[fRed,fBlue]){

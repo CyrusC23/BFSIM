@@ -13,7 +13,7 @@ const TILE='tno-relief://{z}/{x}/{y}';
 const CREDIT='Relief: Natural Earth SR_HR 2.0.0 (display only)';
 const validStyle=s=>['baidu','offline','tno','tfr','minimal','satellite'].includes(s);
 const normalize=x=>({style:validStyle(x?.style)?x.style:DEFAULT.style,cities:typeof x?.cities==='boolean'?x.cities:true,names:typeof x?.names==='boolean'?x.names:true,relief:typeof x?.relief==='boolean'?x.relief:true,cleanLines:x?.cleanLines===true});
-function preferences(storage){let value={...DEFAULT};try{value=normalize(JSON.parse(storage?.getItem(KEY)||'null'));}catch(_){}return {get:()=>({...value}),save(patch){value=normalize({...value,...patch});try{storage?.setItem(KEY,JSON.stringify(value));}catch(_){}return {...value};}};}
+function preferences(storage){let value={...DEFAULT};try{value=normalize(JSON.parse(storage?.getItem(KEY)||'null'));}catch(_){}if(root.__BOOT225__?.safe)value.style="offline";return {get:()=>({...value}),save(patch){value=normalize({...value,...patch});try{storage?.setItem(KEY,JSON.stringify(value));}catch(_){}return {...value};}};}
 let storage;try{storage=root.localStorage;}catch(_){}const prefs=preferences(storage);
 // Per-basemap local appearance. No ownership or simulation values are modified.
 const COLOR_KEY='geo-sandbox-country-colors-v128';
@@ -33,7 +33,7 @@ const empty=()=>({type:'FeatureCollection',features:[]});
 const collection=x=>x?.type==='FeatureCollection'?x:x?.type==='Feature'?{type:'FeatureCollection',features:[x]}:empty();
 let protocolReady=false;
 function registerProtocol(lib){if(protocolReady)return true;if(typeof lib?.addProtocol!=='function'||!root.__TNO_RELIEF_TILES__)return false;
- lib.addProtocol('tno-relief',async(req,abort)=>{const key=String(req.url).replace(/^tno-relief:\/\//,'');if(abort?.signal?.aborted)throw new Error('Relief request aborted');const data=root.__TNO_RELIEF_TILES__[key];if(!data)throw new Error('Unknown offline relief tile: '+key);const binary=root.atob(data),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return {data:bytes.buffer};});root.__SAT216__?.register(lib);protocolReady=true;return true;
+ lib.addProtocol('tno-relief',async(req,abort)=>{const key=String(req.url).replace(/^tno-relief:\/\//,'');if(abort?.signal?.aborted)throw new Error('Relief request aborted');const data=root.__TNO_RELIEF_TILES__[key]||await root.__RELIEF225__?.(key);if(abort?.signal?.aborted)throw new Error('Relief request aborted');if(!data)throw new Error('Unknown offline relief tile: '+key);const binary=root.atob(data),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return {data:bytes.buffer};});root.__SAT216__?.register(lib);protocolReady=true;return true;
 }
 function polygons(value){return collection(value).features.flatMap(f=>f.geometry?.type==='Polygon'?[f.geometry.coordinates]:f.geometry?.type==='MultiPolygon'?f.geometry.coordinates:[]);}
 function ringKey(r){if(!r?.length)return '';return `${r.length}:${r[0].join(',')}:${r[Math.floor(r.length/2)].join(',')}:${r[r.length-2]?.join(',')}`;}

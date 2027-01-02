@@ -73,14 +73,26 @@ function advance(p,time){
 function cancel(map){
  const job=live.get(map);if(!job)return;
  live.delete(map);cancelAnimationFrame(job.raf);map.off('movestart',job.stop);
- job.cover.style.display='none';
+ job.cover.style.display='none';job.cover.style.opacity='';
  for(const p of job.parts)release(p);
 }
 function between(map,cover,prev,view){
  if(!cover||cover.style.display!=='block'||!prev||prev.mapStyle!==view.mapStyle||map.isMoving?.())return false;
  const s=w.__SIM_STORE__.getState(),index=view.index192,prior=prev.index192;
- if(!Number.isInteger(prior)||index!==prior+1||s.isEditMode||s.isRecordingVideo||w.__VIDEO_VERSION__?.isBusy?.())return false;
+ const finish=view.mapStyle==='satellite'&&s.status==='finished'&&s.replayIndex==null&&index>prior&&w.__TNO_VIDEO__.homeFrame(s.history[index]);
+ if(!Number.isInteger(prior)||(index!==prior+1&&!finish)||s.isEditMode||s.isRecordingVideo||w.__VIDEO_VERSION__?.isBusy?.())return false;
  const a=s.history[prior],b=s.history[index];if(!a?.cellOwners||!b?.cellOwners||b.settlementSweep)return false;
+ if(view.mapStyle==='satellite'&&w.__TNO_VIDEO__.homeFrame(b)&&!w.__TNO_VIDEO__.homeFrame(a)){
+  const start=performance.now(),job={parts:[],cover,stop:()=>cancel(map),raf:0};
+  live.set(map,job);map.on('movestart',job.stop);
+  function blend(now){
+   if(live.get(map)!==job)return;
+   const f=limit((now-start)/560,0,1);
+   if(f>=1||document.hidden||map.isMoving?.()||w.__VIDEO_VERSION__?.isBusy?.())return cancel(map);
+   cover.style.opacity=String(1-f*f*(3-2*f));job.raf=requestAnimationFrame(blend);
+  }
+  blend(start);return true;
+ }
  const ids=w.__FRONT178__.changes(a,b);
  const duration=s.replayIndex==null?limit(184-(performance.now()-view.start193),44,142):157;
  if(!ids.length||ids.length>52||s.status==='running'&&duration<52)return false;

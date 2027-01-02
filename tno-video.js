@@ -3,6 +3,53 @@
 const TRAIL_SECONDS=.5, HOLD_SECONDS=.7;
 // Dedicated terminal sweep: destination ownership and highlight share the same output frame.
 function isSettlement(f){return /^【(?:终局时刻|战后管制|战后秩序|战线停火|平定融入|领土确认|停战协议|战后边界)】|恢复战前边界|双方签订紧急停战协议|双方签署和平条约|赢得全面胜利并占领全境/.test(f?.dailyEventText||'');}
+// When rounds have unequal screen time, limit abrupt changes of label
+// speed at slot boundaries. Never alter map, count, manual or date timing.
+function paceLabels(output,fps,active){
+ const n=Math.min(active,output.length),radius=Math.max(1,Math.round(fps*.115));
+ const day=f=>f.movieDay??f.originalHistoryIdx;
+ for(let i=1;i<n-1;i++){
+  const f=output[i],d=day(f);
+  if(f.movieDay==null||f.settlementSweep||f.settlementSweepBase||f===output[i-1]||f===output[i+1])continue;
+  const span=Math.min(i,n-1-i,radius);
+  let shift=0,weight=0;
+  for(let k=1;k<=span;k++){
+   const l=day(output[i-k]),r=day(output[i+k]);
+   if(!(l<=d&&d<=r))break;
+   const w=span+1-k;shift+=(l+r-2*d)*w;weight+=2*w;
+  }
+  const offset=Math.max(-.45,Math.min(.45,shift/(weight+span+1)));
+  if(Math.abs(offset)>.0001)output[i]={...f,captionDay225:d+offset};
+ }
+ return output;
+}
+function homeFrame(f){return /^【(?:平定融入|领土确认|战后边界)】/.test(f?.dailyEventText||'');}
+// Use the actual output clock (including the hold), independent of the date
+// and of how many output frames were assigned to each turn.
+function ending(frames,history,fps,style){
+ const last=frames.length-1;
+ if(!history?.length||!isSettlement(history.at(-1))||last<1)return frames;
+ let first=last;
+ while(first>0&&isSettlement(history[frames[first-1].originalHistoryIdx]||frames[first-1]))first--;
+ const duration=Math.max(1,Math.min(last-first,Math.round(.58*fps)));
+ const base=history[Math.max(0,(frames[first].originalHistoryIdx??1)-1)];
+ for(let i=first;i<=last;i++){
+  const f=frames[i],u=Math.min(1,(i-first+1)/duration);
+  const next={...f,fade225:1-u*u*(3-2*u),freeze225:base?.tick,
+   red225:base?.redActiveTroops,blue225:base?.blueActiveTroops};
+  if(style==='satellite'&&homeFrame(f)){
+   // The final legal boundary is a recolour. Render the true merged map
+   // once, never a second territorial sweep across the same captured area.
+   const target=history[f.originalHistoryIdx]||f;
+   next.cellOriginalOwners=target.cellOriginalOwners;
+   next.cellOwners=target.cellOwners;
+   delete next.sweepStep;delete next.videoDelta;delete next.slot;
+   next.settlementSweep=true;
+  }
+  frames[i]=next;
+ }
+ return frames;
+}
 function sameState(a,b){return a?.cellOwners===b?.cellOwners&&a?.cellOriginalOwners===b?.cellOriginalOwners;}
 function sweepOrder(before,after,legalBefore,legalAfter,neighbors,controlOnly=false){
  const ids=Object.keys(after).filter(id=>(after[id]==='red'||after[id]==='blue')&&(before[id]!==after[id]||(!controlOnly&&legalBefore?.[id]!==legalAfter?.[id]))).sort();
@@ -75,7 +122,7 @@ function roundSlots(rounds,count,fallback,activity){
  }
  return {slots,offsets,exact};
 }
-function timeline(frames,total,fps=30,history=null,neighbors=root.__SIM_H3_NEIGHBORS__,style,plan){if(!Array.isArray(frames)||!frames.length)return {frames:[],active:0};total=Math.max(1,Math.floor(total));const hold=(history?.length||frames.length)>1?Math.min(Math.round(fps*HOLD_SECONDS),Math.max(0,total-2)):0,active=plan?.active??(total-hold);const sweep=terminalFrames(frames,history,active,fps,neighbors,style,plan?.terminal);let lastDate=null,lastKey='';const output=Array.from({length:total},(_,i)=>{const f=sweep?sweep[Math.min(i,active-1)]:frames[Math.round(Math.min(1,i/Math.max(1,active-1))*(frames.length-1))],key=dateText(f?.currentDate);if(key==='----.--.--')return f;if(lastKey&&key<lastKey)return {...f,currentDate:lastDate};lastDate=f.currentDate;lastKey=key;return f;});return {active,frames:output};}
+function timeline(frames,total,fps=30,history=null,neighbors=root.__SIM_H3_NEIGHBORS__,style,plan){if(!Array.isArray(frames)||!frames.length)return {frames:[],active:0};total=Math.max(1,Math.floor(total));const hold=(history?.length||frames.length)>1?Math.min(Math.round(fps*HOLD_SECONDS),Math.max(0,total-2)):0,active=plan?.active??(total-hold);const sweep=terminalFrames(frames,history,active,fps,neighbors,style,plan?.terminal);let lastDate=null,lastKey='';const output=Array.from({length:total},(_,i)=>{const f=sweep?sweep[Math.min(i,active-1)]:frames[Math.round(Math.min(1,i/Math.max(1,active-1))*(frames.length-1))],key=dateText(f?.currentDate);if(key==='----.--.--')return f;if(lastKey&&key<lastKey)return {...f,currentDate:lastDate};lastDate=f.currentDate;lastKey=key;return f;});return {active,frames:ending(paceLabels(output,fps,active),history,fps,style)};}
 // Render-only pacing. Every real event remains within its historical round.
 // Stable rank spreads simultaneous front events across available output slots,
 // without reordering their existing smoothed spatial sequence or inventing changes.
@@ -105,7 +152,7 @@ function spreadEvents(events,slots,frame){
  return ordered.map((event,k)=>({event,slot:Math.min(slots,Math.max(1,Math.floor(k*slots/ordered.length)+1))}));
 }
 // No synthetic frames, including terminal sweeps. Reuse exact historical states at 30FPS.
-function rawTimeline(history,total,fps=30){if(!Array.isArray(history)||!history.length)return {frames:[],active:0};total=Math.max(1,Math.floor(total));const hold=history.length>1?Math.min(Math.round(fps*HOLD_SECONDS),Math.max(0,total-2)):0,active=total-hold;const states=history.map((f,i)=>({...f,originalHistoryIdx:i}));const frames=Array.from({length:total},(_,i)=>states[active<=1?states.length-1:Math.floor(Math.min(i,active-1)*(states.length-1)/(active-1))]);return {frames,active};}
+function rawTimeline(history,total,fps=30){if(!Array.isArray(history)||!history.length)return {frames:[],active:0};total=Math.max(1,Math.floor(total));const hold=history.length>1?Math.min(Math.round(fps*HOLD_SECONDS),Math.max(0,total-2)):0,active=total-hold;const states=history.map((f,i)=>({...f,originalHistoryIdx:i}));const frames=Array.from({length:total},(_,i)=>states[active<=1?states.length-1:Math.floor(Math.min(i,active-1)*(states.length-1)/(active-1))]);return {frames:ending(frames,history,fps),active};}
 function progress(i,active){return Math.min(1,Math.max(0,i/Math.max(1,active-1)));}
 let current=null,trailMap=null,ordinaryMask=null;
 // Display-only layers, based on the same verified history mask as V105.
@@ -245,4 +292,4 @@ function dateText(v){const m=String(v||'').match(/(\d{1,6})[-/.](\d{1,2})[-/.](\
 function hudLayout(w,h){const s=Math.min(w,h)/1080,p=24*s,bw=Math.min(w-2*p,292*s),dh=82*s,ch=126*s;return {s,p,bw,dh,ch,bottom:h-p-ch};}
 function dots(ctx,text,x,y,step){ctx.fillStyle='#b9cdd1';for(const ch of text){const glyph=DOTS[ch]||DOTS['-'];for(let row=0;row<7;row++)for(let col=0;col<5;col++)if(glyph[row][col]==='1')ctx.fillRect(x+col*step,y+row*step,step*.58,step*.58);x+=6*step;}}
 function hud(ctx,w,h,opt={}){const {s,p,bw,dh,ch,bottom}=hudLayout(w,h);ctx.save();ctx.lineWidth=Math.max(.7,s);ctx.textBaseline='middle';function box(y,height){ctx.fillStyle='rgba(3,14,23,.89)';ctx.fillRect(p,y,bw,height);ctx.strokeStyle='rgba(53,137,151,.72)';ctx.strokeRect(p+.5,y+.5,bw-1,height-1);}box(p,dh);box(bottom,ch);const inset=12*s,date=dateText(opt.date),step=Math.min(4*s,(bw-2*inset)/(date.length*6));dots(ctx,date,p+inset,p+12*s,step);ctx.textAlign='left';ctx.fillStyle='#5298a7';ctx.font=`${11*s}px sans-serif`;ctx.fillText('架空历史 / ALTERNATE HISTORY',p+inset,p+62*s,bw-2*inset);ctx.fillStyle='#b4c6ca';ctx.font=`${13*s}px sans-serif`;ctx.fillText('累计模拟伤亡',p+inset,bottom+20*s);ctx.strokeStyle='rgba(53,137,151,.28)';ctx.beginPath();ctx.moveTo(p+inset,bottom+33*s);ctx.lineTo(p+bw-inset,bottom+33*s);ctx.stroke();for(const [i,name,value,color] of [[0,opt.redName||'红方',opt.redLoss,'#d56b78'],[1,opt.blueName||'蓝方',opt.blueLoss,'#87aed8']]){const y=bottom+(54+38*i)*s;ctx.fillStyle=color;ctx.fillRect(p+inset,y-10*s,4*s,20*s);ctx.textAlign='left';ctx.font=`${15*s}px sans-serif`;ctx.fillText(String(name),p+inset+12*s,y,bw*.47);ctx.textAlign='right';ctx.font=`${20*s}px monospace`;ctx.fillText(Math.max(0,Math.round(Number(value)||0)).toLocaleString('en-US'),p+bw-inset,y,bw*.43);}ctx.restore();}
-return Object.freeze({isSettlement,sweepOrder,terminalFrames,outputPlan,roundSlots,spreadEvents,samplePair,createSampleCompositor,cameraKey,sampleKey,sameSample,sameMapSample,sameHud,parkMap,sourceVisible,createFrameBlend,blendWeight,waitEncoder,startTrail,stopTrail,TRAIL_LAYERS,TFR_TRAIL_LAYERS,dateText,sideName,hudLayout,hud,TRAIL_SECONDS,HOLD_SECONDS,batch,markFrame,frameMatches,waitFrame,timeline,rawTimeline,progress,prepare,prepareLegacy,prepareClean,clear,verified,trailOpacity,ready,film});});
+return Object.freeze({isSettlement,homeFrame,sweepOrder,terminalFrames,outputPlan,roundSlots,spreadEvents,samplePair,createSampleCompositor,cameraKey,sampleKey,sameSample,sameMapSample,sameHud,parkMap,sourceVisible,createFrameBlend,blendWeight,waitEncoder,startTrail,stopTrail,TRAIL_LAYERS,TFR_TRAIL_LAYERS,dateText,sideName,hudLayout,hud,TRAIL_SECONDS,HOLD_SECONDS,batch,markFrame,frameMatches,waitFrame,timeline,rawTimeline,progress,prepare,prepareLegacy,prepareClean,clear,verified,trailOpacity,ready,film});});
