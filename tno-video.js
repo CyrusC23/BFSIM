@@ -27,6 +27,20 @@ function homeFrame(f){return /^【(?:平定融入|领土确认|战后边界)】/
 // Use the actual output clock (including the hold), independent of the date
 // and of how many output frames were assigned to each turn.
 function ending(frames,history,fps,style){
+ // Raw and interpolated exports have different numbers of frames per turn.
+ // Time all caption dissolves in video seconds, independent of playback speed.
+ const cfg=root.__SIM_STORE__?.getState?.().captions219;
+ if(cfg?.enabled&&history?.length){
+  const at=new Map();
+  let cursor=0;
+  frames=frames.map((frame,i)=>{
+   const day=Math.floor((frame.movieDay??frame.originalHistoryIdx??0)+1e-7);
+   while(cursor<=day&&cursor<history.length){
+    at.set(history[cursor].tick??cursor,i/fps);cursor++;
+   }
+   return {...frame,clock226:{seconds:i/fps,at}};
+  });
+ }
  const last=frames.length-1;
  if(!history?.length||!isSettlement(history.at(-1))||last<1)return frames;
  let first=last;

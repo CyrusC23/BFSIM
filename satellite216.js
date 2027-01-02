@@ -183,7 +183,7 @@ function hud(ctx,W,H,opt){
  ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';
  ctx.font='500 '+(27*scale)+'px sans-serif';ctx.fillText('损失',x+box/2,y+26*scale);
  ctx.textAlign='left';
- for(const [i,side] of ['blue','red'].entries()){
+ for(const [i,side] of ['red','blue'].entries()){
   const row=y+scale*(78+65*i);
   ctx.save();w.__SAT_FLAGS216__?.(ctx,side,x+18*scale,row-20*scale,66*scale,40*scale);ctx.restore();
   ctx.fillStyle='#fff';ctx.font='bold '+(37*scale)+'px Arial,sans-serif';
@@ -223,7 +223,7 @@ function mount(canvas){
   }
   const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,h);
   hud(ctx,W,H,opts);
-  canvas.setAttribute('aria-label',opts.date+' 蓝方损失 '+opts.blueLoss+' 红方损失 '+opts.redLoss);
+  canvas.setAttribute('aria-label',opts.date+' 红方损失 '+opts.redLoss+' 蓝方损失 '+opts.blueLoss);
  }
  const schedule=()=>{if(!handle)handle=requestAnimationFrame(draw);};
  const refresh=()=>{key='';schedule();};
